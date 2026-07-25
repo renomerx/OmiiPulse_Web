@@ -1,0 +1,21 @@
+{
+  "name": "omiipulse-official-website",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Official static website for OmiiPulse — a transparent, learner-first Indian EdTech platform.",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "preview": "node scripts/serve.mjs",
+    "generate": "node scripts/build.mjs",
+    "build": "node scripts/build.mjs && npx @tailwindcss/cli -i src/css/input.css -o public/assets/css/site.css --minify",
+    "check": "node scripts/check.mjs"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.1.11",
+    "tailwindcss": "^4.1.11"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

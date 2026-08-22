@@ -10,7 +10,7 @@ export const site = {
   postalCode: '211002',
   postalAddress: 'Prayagraj, Uttar Pradesh 211002, India',
   supportEmail: 'mail@renomerx.is-a.dev',
-  privacyEmail: 'renomerx@gmail.com',
+  privacyEmail: 'mail@renomerx.is-a.dev',
   phone: '',
   supportHours: 'Requests may be submitted 24 hours a day, 7 days a week; response time may vary.',
   foundedBy: 'Aryan',
@@ -22,15 +22,28 @@ export const site = {
   effectiveDate: '25 July 2026',
   lastUpdated: '25 July 2026',
   description: 'A focused digital learning platform for NEET preparation with topic-wise practice, PYQs, progress analytics, gamified goals and cloud synchronization.',
-  productStatus: 'Private beta',
+  productStatus: 'Official Android APK Release Available',
   paymentsStatus: 'OmiiPulse Pro Annual is a fixed-term 365-day plan priced at ₹99 during early access. It does not auto-renew. Eligible payments are processed through Cashfree Payments.',
 };
 
+export const apkConfig = {
+  version: 'v1.1.2',
+  releaseName: 'OmiiPulse Android v1.1.2',
+  fileName: 'OmiiPulse_v1.1.2.apk',
+  downloadUrl: 'https://drive.google.com/file/d/1YlKTKLWBTFH-D0iIe9kh66xvH9UV6nAm/view?usp=drive_link',
+  fileId: '1YlKTKLWBTFH-D0iIe9kh66xvH9UV6nAm',
+  platform: 'Android',
+  releaseChannel: 'Official Web Release (Stable)',
+  releaseDate: 'August 2026',
+  minAndroidVersion: '7.0 (Nougat) or higher',
+};
+
 export const primaryNav = [
-  { label: 'About', href: '/about/' },
+  { label: 'Product', href: '/#product-preview' },
   { label: 'Features', href: '/features/' },
   { label: 'Pricing', href: '/pricing/' },
-  { label: 'Roadmap', href: '/roadmap/' },
+  { label: 'Download', href: '/download/' },
+  { label: 'About', href: '/about/' },
   { label: 'Support', href: '/support/' },
 ];
 
@@ -38,7 +51,7 @@ export const companyLinks = [
   { label: 'About', href: '/about/' },
   { label: 'Roadmap', href: '/roadmap/' },
   { label: 'Contact', href: '/contact/' },
-  { label: 'Download', href: '/download/' },
+  { label: 'Download APK', href: '/download/' },
 ];
 
 export const productLinks = [
@@ -62,3 +75,4 @@ export const legalLinks = [
   { label: 'Cancellation policy', href: '/cancellation-policy/' },
   { label: 'Cookies policy', href: '/cookies-policy/' },
 ];
+

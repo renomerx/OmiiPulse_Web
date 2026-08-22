@@ -36,7 +36,7 @@ for (const file of htmlFiles) {
     ['canonical', /<link rel="canonical" href="https:\/\/omiipulse\.netlify\.app\//],
     ['viewport', /<meta name="viewport"/],
     ['main landmark', /<main id="main-content">/],
-    ['footer', /<footer class="site-footer">/]
+    ['footer', /<footer class="site-footer/]
   ]) if (!pattern.test(html)) errors.push(`${rel}: missing ${name}`);
 
   const h1Count = (html.match(/<h1\b/g) || []).length;

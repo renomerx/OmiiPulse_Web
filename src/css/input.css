@@ -403,6 +403,74 @@
   .not-found { min-height: 65dvh; display: grid; place-items: center; text-align: center; }
   .not-found-code { color: #d6d1ff; font-size: clamp(6rem,20vw,12rem); font-weight: 850; line-height: .8; letter-spacing: -.08em; }
 
+  /* Interactive Product Showcase */
+  .interactive-showcase { position: relative; margin-top: 2rem; }
+  .showcase-tabs-bar { display: flex; flex-wrap: wrap; items-center: center; justify-content: center; gap: .5rem; margin-bottom: 2rem; padding: .5rem; border: 1px solid rgba(255,255,255,.12); border-radius: 999px; background: rgba(255,255,255,.05); backdrop-filter: blur(16px); }
+  .showcase-tab { padding: .6rem 1.25rem; border: 0; border-radius: 999px; color: #98a2b3; background: transparent; font-size: .85rem; font-weight: 700; cursor: pointer; transition: all .25s ease; }
+  .showcase-tab:hover { color: #fff; background: rgba(255,255,255,.08); }
+  .showcase-tab.is-active { color: #fff; background: linear-gradient(135deg, #6938ef, #7c5cff); box-shadow: 0 4px 20px rgba(105,56,239,.4); }
+  .showcase-stage { position: relative; min-height: 32rem; overflow: hidden; border: 1px solid rgba(185,173,255,.2); border-radius: 2rem; background: linear-gradient(145deg, rgba(124,92,255,.12), rgba(6,182,187,.06)); backdrop-filter: blur(20px); }
+  .showcase-panel { display: none; padding: clamp(1.5rem, 4vw, 3rem); opacity: 0; transform: translateY(10px); transition: opacity .4s ease, transform .4s ease; }
+  .showcase-panel.is-active { display: block; opacity: 1; transform: translateY(0); }
+  .showcase-content-grid { display: grid; align-items: center; gap: 2.5rem; }
+  .showcase-text { max-width: 32rem; }
+  .showcase-device-wrap { display: grid; place-items: center; }
+
+  /* Official Software Release Presentation Card */
+  .download-release-card { position: relative; overflow: hidden; padding: clamp(1.75rem, 4vw, 3rem); border: 1px solid rgba(185,173,255,.25); border-radius: 2rem; color: #fff; background: radial-gradient(circle at 90% 10%, rgba(34,211,214,.18), transparent 30%), radial-gradient(circle at 10% 90%, rgba(124,92,255,.25), transparent 40%), #07111f; box-shadow: 0 30px 80px rgba(7,17,31,.6); }
+  .release-card-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; padding-bottom: 1.5rem; border-bottom: 1px solid rgba(255,255,255,.1); }
+  .release-platform-badge { display: inline-flex; align-items: center; gap: .4rem; padding: .4rem .8rem; border-radius: .6rem; color: #fff; background: rgba(255,255,255,.12); font-size: .8rem; font-weight: 700; }
+  .release-card-body { margin-top: 1.75rem; display: grid; gap: 1.75rem; }
+  .release-meta-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1rem; padding: 1.25rem; border: 1px solid rgba(255,255,255,.08); border-radius: 1.25rem; background: rgba(255,255,255,.03); }
+  .meta-item { display: flex; flex-direction: column; gap: .25rem; }
+  .meta-label { color: #98a2b3; font-size: .72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+  .meta-val { color: #fff; font-size: .88rem; word-break: break-all; }
+
+  /* Step-by-Step Android Installation Guide */
+  .install-guide-section { padding-block: 1rem; }
+  .install-steps-grid { display: grid; gap: 1.25rem; }
+  .install-step-card { padding: 1.5rem; border: 1px solid rgba(255,255,255,.1); border-radius: 1.5rem; background: rgba(255,255,255,.04); transition: border-color .25s ease, background .25s ease; }
+  .install-step-card:hover { border-color: rgba(34,211,214,.4); background: rgba(255,255,255,.07); }
+  .step-header { display: flex; align-items: center; justify-content: space-between; }
+  .step-num { width: 2.2rem; height: 2.2rem; display: grid; place-items: center; border-radius: .7rem; color: #22d3d6; background: rgba(34,211,214,.12); font-size: .82rem; font-weight: 800; }
+  .step-icon-wrap { color: #987cff; }
+  .step-title { color: #fff; font-size: 1.1rem; font-weight: 750; margin: 0; }
+  .step-desc { color: #b3bfd0; font-size: .88rem; line-height: 1.7; }
+  .security-callout { padding: 1.5rem; border: 1px solid rgba(34,211,214,.3); border-radius: 1.5rem; background: radial-gradient(circle at 0% 0%, rgba(34,211,214,.12), transparent 40%), rgba(7,17,31,.9); }
+  .security-icon { width: 2.5rem; height: 2.5rem; display: grid; place-items: center; flex: 0 0 auto; border-radius: 50%; background: rgba(34,211,214,.15); }
+
+  /* Theme Switcher Button & Light Mode Overrides */
+  .theme-toggle { width: 2.5rem; height: 2.5rem; display: grid; place-items: center; border: 1px solid rgba(255,255,255,.15); border-radius: .75rem; color: #987cff; background: rgba(255,255,255,.05); cursor: pointer; transition: all .2s ease; }
+  .theme-toggle:hover { color: #22d3d6; border-color: rgba(34,211,214,.4); background: rgba(255,255,255,.1); transform: translateY(-1px); }
+  .theme-icon-sun { display: block; }
+  .theme-icon-moon { display: none; }
+
+  html[data-theme="light"] {
+    color-scheme: light;
+  }
+  html[data-theme="light"] body {
+    color: #1e293b;
+    background: #f8fafc;
+  }
+  html[data-theme="light"] .theme-icon-sun { display: none; }
+  html[data-theme="light"] .theme-icon-moon { display: block; color: #6938ef; }
+  html[data-theme="light"] .theme-toggle { border-color: #cbd5e1; background: #ffffff; color: #6938ef; }
+  html[data-theme="light"] .topbar { background: #0f172a; }
+  html[data-theme="light"] .site-header { background: rgba(255, 255, 255, 0.92); border-bottom-color: #e2e8f0; }
+  html[data-theme="light"] .nav-link { color: #475569; }
+  html[data-theme="light"] .nav-link:hover, html[data-theme="light"] .nav-link[aria-current="page"] { color: #6938ef; background: #f1f5f9; }
+
+  /* Glassmorphic Footer */
+  .glass-footer { position: relative; overflow: hidden; background: radial-gradient(circle at 50% 0%, rgba(105,56,239,.18), transparent 70%), radial-gradient(circle at 90% 100%, rgba(34,211,214,.1), transparent 50%), #050b14; border-top: 1px solid rgba(255,255,255,.08); }
+  .footer-glow-bar { position: absolute; inset: 0 0 auto 0; height: 1px; background: linear-gradient(90deg, transparent, #6938ef 30%, #22d3d6 70%, transparent); }
+  .glass-card-sm { padding: 1.1rem; border: 1px solid rgba(255,255,255,.1); border-radius: 1.1rem; background: rgba(255,255,255,.035); backdrop-filter: blur(16px); }
+  .footer-col a { transition: transform .2s ease, color .2s ease; }
+  .footer-col a:hover { transform: translateX(3px); color: #22d3d6; }
+
+  /* Mobile Sticky Bottom APK Download Bar */
+  .mobile-sticky-bar { position: fixed; inset: auto 0 0 0; z-index: 55; padding: .65rem 1rem; border-top: 1px solid rgba(255,255,255,.15); background: rgba(7,17,31,.94); backdrop-filter: blur(20px) saturate(160%); box-shadow: 0 -10px 30px rgba(0,0,0,.3); display: block; }
+  .mobile-sticky-inner { width: min(100%, 76rem); margin-inline: auto; display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+
   @media (min-width: 40rem) {
     .site-shell,.site-shell-wide { width: min(100% - 3rem,76rem); }
     .site-shell-wide { width: min(100% - 3rem,88rem); }
@@ -417,6 +485,8 @@
     .screenshot-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
     .form-grid.two { grid-template-columns: repeat(2,1fr); }
     .footer-bottom { flex-direction: row; align-items: center; justify-content: space-between; }
+    .release-meta-grid { grid-template-columns: repeat(4, 1fr); }
+    .install-steps-grid { grid-template-columns: repeat(2, 1fr); }
   }
 
   @media (min-width: 54rem) {
@@ -433,6 +503,9 @@
     .prose-wrap { grid-template-columns: 12rem minmax(0,1fr); gap: 4rem; }
     .prose-nav { display: block; }
     .footer-main { grid-template-columns: 1.2fr 2fr; }
+    .showcase-content-grid { grid-template-columns: 1fr 1fr; }
+    .install-steps-grid { grid-template-columns: repeat(3, 1fr); }
+    .mobile-sticky-bar { display: none; }
   }
 
   @media (min-width: 66rem) {
@@ -462,6 +535,7 @@
     html { scroll-behavior: auto; }
     *,*::before,*::after { animation-duration: .01ms!important; animation-iteration-count: 1!important; transition-duration: .01ms!important; scroll-behavior: auto!important; }
     .reveal { opacity: 1; transform: none; }
+    .showcase-panel { transition: none; }
   }
 
   @media (prefers-contrast: more) {
@@ -471,3 +545,4 @@
 
   @keyframes float { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-.65rem) } }
 }
+

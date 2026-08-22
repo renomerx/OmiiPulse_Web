@@ -92,7 +92,7 @@ The website now publishes the information approved for public use:
 - operator: Aryan (Renomerx);
 - location: Prayagraj, Uttar Pradesh 211002, India;
 - support: `mail@renomerx.is-a.dev`;
-- privacy/grievances: `renomerx@gmail.com`;
+- privacy/grievances: `mail@renomerx.is-a.dev`;
 - domain: `https://omiipulse.netlify.app`;
 - release status: private beta, with no public app download yet;
 - OmiiPulse Free: ₹0 with the published feature set;

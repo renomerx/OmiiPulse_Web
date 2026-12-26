@@ -1,12 +1,31 @@
 /**
  * Client-side progressive release hydration, channel switching,
  * device-aware UX, SHA-256 copy, Web Share API, and release history.
+ *
+ * Guarantees:
+ * - Event listeners are bound exactly once (no duplicate listeners on refresh).
+ * - User-selected channel tab is preserved across refreshes.
+ * - Concurrent refresh races are prevented via monotonic request sequence IDs.
+ * - Stale download links, checksums, and history items are cleared when
+ *   releases disappear or become invalid/unavailable.
  */
 
 const ALLOWED_APK_PREFIX = 'https://github.com/renomerx/omiipulse-releases/releases/download/';
+const REFRESH_COOLDOWN_MS = 15 * 1000;
+const HISTORY_PAGE_SIZE = 3;
 
-function isSafeApkUrl(url) {
-  return typeof url === 'string' && url.startsWith(ALLOWED_APK_PREFIX) && url.endsWith('.apk');
+let globalListenersBound = false;
+let requestSeq = 0;
+
+export function isSafeApkUrl(url) {
+  if (typeof url !== 'string' || !url.startsWith(ALLOWED_APK_PREFIX) || !url.endsWith('.apk')) return false;
+  if (url.includes('?') || url.includes('#') || url.includes('..') || url.includes('%')) return false;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' && parsed.hostname === 'github.com';
+  } catch {
+    return false;
+  }
 }
 
 function detectPlatform() {
@@ -23,10 +42,14 @@ function detectPlatform() {
 function renderSafeNotesInto(container, notesText) {
   if (!container) return;
   container.textContent = '';
-  const clean = String(notesText || '').replace(/\r\n?/g, '\n').replace(/<[^>]*>/g, '').trim();
+  const clean = String(notesText || '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/<[^>]*>/g, '')
+    .replace(/\b(?:javascript|vbscript|data):/gi, '')
+    .trim();
   if (!clean) {
     const p = document.createElement('p');
-    p.className = 'text-sm text-ink-300';
+    p.className = 'release-notes-para';
     p.textContent = 'No detailed changelog was provided for this build.';
     container.appendChild(p);
     return;
@@ -77,9 +100,36 @@ function announce(message) {
   if (live) live.textContent = message;
 }
 
-function updateGlobalReleaseBindings(snapshot) {
+export function updateGlobalReleaseBindings(snapshot) {
   const primary = snapshot?.primary;
-  if (!primary || !isSafeApkUrl(primary.apkUrl)) return;
+  const valid = Boolean(primary && isSafeApkUrl(primary.apkUrl));
+
+  if (!valid) {
+    // Clear stale release links and badges when no valid active release exists
+    const state = snapshot?.availabilityState || 'unavailable';
+    const fallbackLabel = state === 'not_published'
+      ? 'No Active Release'
+      : (state === 'invalid_manifest' ? 'Verification Failed' : 'Check Release Center');
+
+    document.querySelectorAll('[data-release-field]').forEach((el) => {
+      const key = el.getAttribute('data-release-field');
+      if (key === 'versionTag' || key === 'version' || key === 'versionCode') el.textContent = '—';
+      else if (key === 'fileName') el.textContent = 'No verified APK currently active';
+      else if (key === 'formattedSize' || key === 'formattedDate') el.textContent = '—';
+      else if (key === 'channelLabel') el.textContent = fallbackLabel;
+      else if (key === 'badgeText') el.textContent = fallbackLabel;
+      else if (key === 'topbarText') el.textContent = `OmiiPulse Official Android Distribution — ${fallbackLabel}`;
+      else if (key === 'ctaLabel' || key === 'ctaShortLabel') el.textContent = 'Open Release Center';
+      else if (key === 'stickySubLabel') el.textContent = fallbackLabel;
+    });
+
+    document.querySelectorAll('[data-release-href="primary"]').forEach((el) => {
+      el.setAttribute('href', '/download/');
+      el.removeAttribute('target');
+      el.removeAttribute('rel');
+    });
+    return;
+  }
 
   const badgeText = primary.isPrerelease
     ? `${primary.versionTag} Beta`
@@ -107,6 +157,8 @@ function updateGlobalReleaseBindings(snapshot) {
 
   document.querySelectorAll('[data-release-href="primary"]').forEach((el) => {
     el.setAttribute('href', primary.apkUrl);
+    el.setAttribute('target', '_blank');
+    el.setAttribute('rel', 'noopener noreferrer');
   });
 }
 
@@ -137,29 +189,46 @@ function initDeviceAwareUX() {
   }
 }
 
-function initDownloadCenter(initialSnapshot) {
-  const center = document.querySelector('[data-release-center]');
-  if (!center) return;
+export function createDownloadCenterController(center, initialSnapshot = null) {
+  if (!center) return null;
 
   let snapshot = initialSnapshot;
+  let userSelectedChannel = null;
   let activeChannel = snapshot?.primaryChannel || 'beta';
+  let historyItems = [];
+  let historyVisibleCount = HISTORY_PAGE_SIZE;
+  let lastRefreshAt = 0;
 
-  const tabs = center.querySelectorAll('[data-channel-tab]');
+  const tabs = [...center.querySelectorAll('[data-channel-tab]')];
   const statusBanner = center.querySelector('[data-channel-status-banner]');
   const cardBody = center.querySelector('[data-release-card-body]');
   const unavailableBox = center.querySelector('[data-release-unavailable]');
   const unavailableTitle = center.querySelector('[data-unavailable-title]');
   const unavailableDesc = center.querySelector('[data-unavailable-desc]');
   const notesBox = center.querySelector('[data-release-notes]');
-  const historyList = center.querySelector('[data-history-list]');
-  const historyMoreBtn = center.querySelector('[data-history-more]');
+  const historyList = document.querySelector('[data-history-list]');
+  const historyMoreBtn = document.querySelector('[data-history-more]');
+  const refreshBtn = center.querySelector('[data-refresh-releases]');
 
-  function renderChannel(channel) {
+  function updateTabPills() {
+    tabs.forEach((tab) => {
+      const ch = tab.getAttribute('data-channel-tab');
+      const pill = tab.querySelector('.channel-pill');
+      const live = Boolean(snapshot?.channels?.[ch]?.release && isSafeApkUrl(snapshot.channels[ch].release.apkUrl));
+      if (pill) {
+        pill.classList.toggle('is-live', live);
+        pill.textContent = live ? 'Live' : (ch === 'stable' ? 'Not Published' : 'Unavailable');
+      }
+    });
+  }
+
+  function renderChannel(channel, shouldAnnounce = true) {
     activeChannel = channel;
     tabs.forEach((tab) => {
       const isSelected = tab.getAttribute('data-channel-tab') === channel;
       tab.classList.toggle('is-active', isSelected);
       tab.setAttribute('aria-selected', String(isSelected));
+      tab.setAttribute('tabindex', isSelected ? '0' : '-1');
     });
 
     const channelState = snapshot?.channels?.[channel];
@@ -168,6 +237,16 @@ function initDownloadCenter(initialSnapshot) {
     if (!rel || !isSafeApkUrl(rel.apkUrl)) {
       if (cardBody) cardBody.hidden = true;
       if (unavailableBox) unavailableBox.hidden = false;
+
+      // Clear stale download href & checksum
+      const downloadBtn = center.querySelector('[data-center-download]');
+      if (downloadBtn) {
+        downloadBtn.setAttribute('href', '/download/');
+        downloadBtn.removeAttribute('target');
+        downloadBtn.removeAttribute('rel');
+      }
+      const copyShaBtn = center.querySelector('[data-copy-sha256]');
+      if (copyShaBtn) copyShaBtn.setAttribute('data-copy-value', '');
 
       const st = channelState?.status || 'not_published';
       if (st === 'not_published') {
@@ -179,15 +258,18 @@ function initDownloadCenter(initialSnapshot) {
         }
       } else if (st === 'rate_limited') {
         if (unavailableTitle) unavailableTitle.textContent = 'GitHub API Rate Limit Reached';
-        if (unavailableDesc) unavailableDesc.textContent = 'Temporary upstream rate limit prevented refreshing this channel. Please retry in a moment.';
+        if (unavailableDesc) unavailableDesc.textContent = 'Temporary upstream rate limit prevented refreshing this channel. Please retry shortly.';
       } else if (st === 'invalid_manifest') {
         if (unavailableTitle) unavailableTitle.textContent = 'Release Manifest Failed Integrity Check';
-        if (unavailableDesc) unavailableDesc.textContent = 'The upstream manifest failed schema, checksum, or URL validation and was withheld for security.';
+        if (unavailableDesc) unavailableDesc.textContent = 'The upstream manifest failed schema, asset cross-check, checksum, or URL validation and was withheld for security.';
       } else {
         if (unavailableTitle) unavailableTitle.textContent = 'Unable to Reach Release Service';
         if (unavailableDesc) unavailableDesc.textContent = 'A temporary connectivity error occurred while checking this channel. Check your connection and try refreshing.';
       }
-      announce(`${channel} channel status: ${unavailableTitle?.textContent || st}`);
+      if (statusBanner) {
+        statusBanner.textContent = unavailableTitle?.textContent || 'Channel unavailable.';
+      }
+      if (shouldAnnounce) announce(`${channel} channel status: ${unavailableTitle?.textContent || st}`);
       return;
     }
 
@@ -210,7 +292,11 @@ function initDownloadCenter(initialSnapshot) {
     setField('downloadBtnText', `Download ${rel.channel === 'beta' ? 'Beta ' : ''}APK (${rel.versionTag})`);
 
     const downloadBtn = center.querySelector('[data-center-download]');
-    if (downloadBtn) downloadBtn.setAttribute('href', rel.apkUrl);
+    if (downloadBtn) {
+      downloadBtn.setAttribute('href', rel.apkUrl);
+      downloadBtn.setAttribute('target', '_blank');
+      downloadBtn.setAttribute('rel', 'noopener noreferrer');
+    }
 
     const ghLink = center.querySelector('[data-center-github]');
     if (ghLink && rel.releasePageUrl) ghLink.setAttribute('href', rel.releasePageUrl);
@@ -219,180 +305,250 @@ function initDownloadCenter(initialSnapshot) {
     if (copyShaBtn) copyShaBtn.setAttribute('data-copy-value', rel.sha256);
 
     if (statusBanner) {
-      statusBanner.textContent = rel.channel === 'beta'
+      let msg = rel.channel === 'beta'
         ? 'Beta / Early Access channel active — features may evolve before Stable.'
         : 'Official Stable channel active — recommended for all learners.';
+      if (snapshot?.isStale && snapshot?.source === 'fallback-snapshot') {
+        msg += ' (Showing last verified build-time snapshot; live refresh pending.)';
+      } else if (rel.assetVerification?.status === 'unverified_transient') {
+        msg += ' (Asset metadata check temporarily deferred.)';
+      }
+      statusBanner.textContent = msg;
     }
 
     renderSafeNotesInto(notesBox, rel.releaseNotes);
-    announce(`Loaded ${rel.channelLabel} ${rel.versionTag} build ${rel.versionCode}`);
+    if (shouldAnnounce) announce(`Loaded ${rel.channelLabel} ${rel.versionTag} build ${rel.versionCode}`);
   }
 
-  function renderHistory(items) {
-    if (!historyList || !Array.isArray(items) || !items.length) return;
+  function drawHistory() {
+    if (!historyList) return;
     historyList.textContent = '';
-    const PAGE_SIZE = 3;
-    let visibleCount = PAGE_SIZE;
 
-    const draw = () => {
-      historyList.textContent = '';
-      items.slice(0, visibleCount).forEach((item) => {
-        if (!isSafeApkUrl(item.apkUrl)) return;
-        const card = document.createElement('article');
-        card.className = 'history-item';
+    const validItems = historyItems.filter((item) => item && isSafeApkUrl(item.apkUrl));
+    if (!validItems.length) {
+      const empty = document.createElement('p');
+      empty.className = 'text-sm text-ink-500';
+      empty.textContent = snapshot?.historyStatus === 'rate_limited'
+        ? 'Release history is temporarily unavailable due to GitHub API rate limiting.'
+        : (snapshot?.historyStatus === 'ok'
+          ? 'No published release history entries are currently available.'
+          : 'Release history loads automatically from GitHub Releases when online.');
+      historyList.appendChild(empty);
+      if (historyMoreBtn) historyMoreBtn.hidden = true;
+      return;
+    }
 
-        const top = document.createElement('div');
-        top.className = 'history-item-top';
+    validItems.slice(0, historyVisibleCount).forEach((item) => {
+      const card = document.createElement('article');
+      card.className = 'history-item';
 
-        const titleWrap = document.createElement('div');
-        const h3 = document.createElement('h3');
-        h3.className = 'text-base font-bold text-white m-0';
-        h3.textContent = item.name || item.tag;
-        const meta = document.createElement('p');
-        meta.className = 'text-xs text-ink-300 mt-1 m-0';
-        meta.textContent = `${item.fileName} • ${item.formattedSize} • ${item.formattedDate}`;
-        titleWrap.append(h3, meta);
+      const top = document.createElement('div');
+      top.className = 'history-item-top';
 
-        const badges = document.createElement('div');
-        badges.className = 'flex flex-wrap gap-2';
-        const chBadge = document.createElement('span');
-        chBadge.className = item.prerelease ? 'badge badge-amber' : 'badge badge-cyan';
-        chBadge.textContent = item.prerelease ? 'Beta / Pre-release' : 'Stable';
-        badges.appendChild(chBadge);
+      const titleWrap = document.createElement('div');
+      const h4 = document.createElement('h4');
+      h4.className = 'text-base font-bold text-white m-0';
+      h4.textContent = item.name || item.tag;
+      const meta = document.createElement('p');
+      meta.className = 'text-xs text-ink-300 mt-1 m-0';
+      meta.textContent = `${item.fileName} • ${item.formattedSize} • ${item.formattedDate}`;
+      titleWrap.append(h4, meta);
 
-        if (item.isHistorical) {
-          const histBadge = document.createElement('span');
-          histBadge.className = 'badge badge-dark';
-          histBadge.textContent = 'Historical Release';
-          badges.appendChild(histBadge);
-        }
+      const badges = document.createElement('div');
+      badges.className = 'flex flex-wrap gap-2';
+      const chBadge = document.createElement('span');
+      chBadge.className = item.prerelease ? 'badge badge-amber' : 'badge badge-cyan';
+      chBadge.textContent = item.prerelease ? 'Beta / Pre-release' : 'Stable';
+      badges.appendChild(chBadge);
 
-        top.append(titleWrap, badges);
-
-        const actions = document.createElement('div');
-        actions.className = 'history-item-actions';
-        const dl = document.createElement('a');
-        dl.className = 'btn btn-secondary btn-sm';
-        dl.href = item.apkUrl;
-        dl.target = '_blank';
-        dl.rel = 'noopener noreferrer';
-        dl.textContent = `Download ${item.tag}`;
-
-        const gh = document.createElement('a');
-        gh.className = 'card-link !mt-0';
-        gh.href = item.releasePageUrl;
-        gh.target = '_blank';
-        gh.rel = 'noopener noreferrer';
-        gh.textContent = 'View on GitHub';
-
-        actions.append(dl, gh);
-        card.append(top, actions);
-        historyList.appendChild(card);
-      });
-
-      if (historyMoreBtn) {
-        historyMoreBtn.hidden = visibleCount >= items.length;
+      if (item.isHistorical) {
+        const histBadge = document.createElement('span');
+        histBadge.className = 'badge badge-dark';
+        histBadge.textContent = 'Historical Release';
+        badges.appendChild(histBadge);
       }
-    };
 
-    historyMoreBtn?.addEventListener('click', () => {
-      visibleCount += PAGE_SIZE;
-      draw();
+      top.append(titleWrap, badges);
+
+      const actions = document.createElement('div');
+      actions.className = 'history-item-actions';
+      const dl = document.createElement('a');
+      dl.className = 'btn btn-secondary btn-sm';
+      dl.href = item.apkUrl;
+      dl.target = '_blank';
+      dl.rel = 'noopener noreferrer';
+      dl.textContent = `Download ${item.tag}`;
+
+      const gh = document.createElement('a');
+      gh.className = 'card-link !mt-0';
+      gh.href = item.releasePageUrl;
+      gh.target = '_blank';
+      gh.rel = 'noopener noreferrer';
+      gh.textContent = 'View on GitHub';
+
+      actions.append(dl, gh);
+      card.append(top, actions);
+      historyList.appendChild(card);
     });
 
-    draw();
+    if (historyMoreBtn) {
+      historyMoreBtn.hidden = historyVisibleCount >= validItems.length;
+    }
   }
 
-  tabs.forEach((tab) => {
+  function applySnapshot(nextSnapshot, shouldAnnounce = false) {
+    snapshot = nextSnapshot;
+    const desiredChannel = userSelectedChannel || snapshot?.primaryChannel || activeChannel;
+    historyItems = Array.isArray(snapshot?.history) ? snapshot.history : [];
+    historyVisibleCount = HISTORY_PAGE_SIZE;
+    updateTabPills();
+    renderChannel(desiredChannel, shouldAnnounce);
+    drawHistory();
+  }
+
+  async function refreshFromApi(isManual = false) {
+    const now = Date.now();
+    if (isManual && now - lastRefreshAt < REFRESH_COOLDOWN_MS) {
+      announce('Release status was just checked. Please wait a few seconds before refreshing again.');
+      return;
+    }
+
+    const mySeq = ++requestSeq;
+    if (isManual && refreshBtn) {
+      refreshBtn.disabled = true;
+      refreshBtn.textContent = 'Checking…';
+      lastRefreshAt = now;
+    }
+
+    try {
+      const res = await fetch('/api/releases', { headers: { Accept: 'application/json' } });
+      if (mySeq !== requestSeq) return; // Stale response superseded by newer request
+
+      if (!res.ok) {
+        if (isManual) announce('Unable to refresh release metadata right now.');
+        return;
+      }
+      const fresh = await res.json();
+      if (mySeq !== requestSeq) return;
+
+      if (fresh && fresh.schemaVersion === 1) {
+        updateGlobalReleaseBindings(fresh);
+        applySnapshot(fresh, isManual);
+      }
+    } catch {
+      if (isManual && mySeq === requestSeq) {
+        announce('Offline or network error while refreshing release metadata.');
+      }
+    } finally {
+      if (isManual && refreshBtn && mySeq === requestSeq) {
+        refreshBtn.disabled = false;
+        refreshBtn.textContent = 'Refresh';
+      }
+    }
+  }
+
+  // Bind all listeners exactly once
+  tabs.forEach((tab, idx) => {
     tab.addEventListener('click', () => {
       const ch = tab.getAttribute('data-channel-tab');
-      if (ch === 'stable' || ch === 'beta') renderChannel(ch);
+      if (ch === 'stable' || ch === 'beta') {
+        userSelectedChannel = ch;
+        renderChannel(ch, true);
+      }
+    });
+    tab.addEventListener('keydown', (e) => {
+      let nextIdx = idx;
+      if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+      else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = tabs.length - 1;
+      else return;
+      e.preventDefault();
+      const targetTab = tabs[nextIdx];
+      targetTab.focus();
+      const ch = targetTab.getAttribute('data-channel-tab');
+      if (ch === 'stable' || ch === 'beta') {
+        userSelectedChannel = ch;
+        renderChannel(ch, true);
+      }
     });
   });
 
-  const refreshBtn = center.querySelector('[data-refresh-releases]');
-  refreshBtn?.addEventListener('click', async () => {
-    refreshBtn.disabled = true;
-    const orig = refreshBtn.textContent;
-    refreshBtn.textContent = 'Checking…';
-    try {
-      const res = await fetch('/api/releases?refresh=1', { headers: { Accept: 'application/json' } });
-      if (res.ok) {
-        const fresh = await res.json();
-        snapshot = fresh;
-        updateGlobalReleaseBindings(fresh);
-        renderChannel(activeChannel);
-        if (Array.isArray(fresh.history) && fresh.history.length) renderHistory(fresh.history);
-      } else {
-        announce('Unable to refresh release metadata right now.');
-      }
-    } catch {
-      announce('Offline or network error while refreshing release metadata.');
-    } finally {
-      refreshBtn.disabled = false;
-      refreshBtn.textContent = orig;
-    }
+  historyMoreBtn?.addEventListener('click', () => {
+    historyVisibleCount += HISTORY_PAGE_SIZE;
+    drawHistory();
+  });
+
+  refreshBtn?.addEventListener('click', () => {
+    refreshFromApi(true);
   });
 
   if (snapshot) {
-    renderChannel(activeChannel);
-    if (Array.isArray(snapshot.history) && snapshot.history.length) renderHistory(snapshot.history);
+    applySnapshot(snapshot, false);
   }
+
+  return {
+    applySnapshot,
+    refreshFromApi,
+    getActiveChannel: () => activeChannel,
+    getUserSelectedChannel: () => userSelectedChannel,
+  };
 }
 
-function initCopyButtons() {
-  document.addEventListener('click', async (e) => {
-    const btn = e.target.closest('[data-copy-value]');
-    if (!btn) return;
-    const val = btn.getAttribute('data-copy-value');
-    if (!val) return;
-    const statusTarget = btn.getAttribute('data-copy-status');
-    const statusEl = statusTarget ? document.querySelector(statusTarget) : null;
-    try {
-      await navigator.clipboard.writeText(val);
-      if (statusEl) statusEl.textContent = 'Copied to clipboard';
-      announce('Copied to clipboard');
-      setTimeout(() => { if (statusEl) statusEl.textContent = ''; }, 2500);
-    } catch {
-      if (statusEl) statusEl.textContent = 'Copy manually from above';
-    }
-  });
-}
+function bindGlobalUtilitiesOnce() {
+  if (globalListenersBound) return;
+  globalListenersBound = true;
 
-function initShareButtons() {
   document.addEventListener('click', async (e) => {
-    const btn = e.target.closest('[data-share-native]');
-    if (!btn) return;
-    const url = btn.getAttribute('data-share-url') || window.location.href;
-    const title = btn.getAttribute('data-share-title') || document.title;
-    const text = btn.getAttribute('data-share-text') || 'Download the official OmiiPulse Android app for NEET preparation.';
-
-    if (navigator.share) {
+    const copyBtn = e.target.closest('[data-copy-value]');
+    if (copyBtn) {
+      const val = copyBtn.getAttribute('data-copy-value');
+      if (!val) return;
+      const statusTarget = copyBtn.getAttribute('data-copy-status');
+      const statusEl = statusTarget ? document.querySelector(statusTarget) : null;
       try {
-        await navigator.share({ title, text, url });
-        return;
+        await navigator.clipboard.writeText(val);
+        if (statusEl) statusEl.textContent = 'Copied to clipboard';
+        announce('Copied to clipboard');
+        setTimeout(() => { if (statusEl) statusEl.textContent = ''; }, 2500);
       } catch {
-        // User cancelled or share failed; fall back to copy
+        if (statusEl) statusEl.textContent = 'Copy manually from above';
       }
+      return;
     }
-    try {
-      await navigator.clipboard.writeText(url);
-      announce('Download link copied to clipboard');
+
+    const shareBtn = e.target.closest('[data-share-native]');
+    if (shareBtn) {
+      const url = shareBtn.getAttribute('data-share-url') || window.location.href;
+      const title = shareBtn.getAttribute('data-share-title') || document.title;
+      const text = shareBtn.getAttribute('data-share-text') || 'Download the official OmiiPulse Android app for NEET preparation.';
       const feedback = document.querySelector('[data-share-feedback]');
-      if (feedback) {
-        feedback.textContent = 'Link copied!';
-        setTimeout(() => { feedback.textContent = ''; }, 2500);
+
+      if (navigator.share) {
+        try {
+          await navigator.share({ title, text, url });
+          return;
+        } catch {
+          // User cancelled or Web Share unavailable; fall back to copy
+        }
       }
-    } catch {
-      // Ignore
+      try {
+        await navigator.clipboard.writeText(url);
+        announce('Download link copied to clipboard');
+        if (feedback) {
+          feedback.textContent = 'Link copied!';
+          setTimeout(() => { feedback.textContent = ''; }, 2500);
+        }
+      } catch {
+        if (feedback) feedback.textContent = 'Share URL: ' + url;
+      }
     }
   });
 }
 
 export async function initReleases() {
   initDeviceAwareUX();
-  initCopyButtons();
-  initShareButtons();
+  bindGlobalUtilitiesOnce();
 
   let initialSnapshot = null;
   const embedded = document.getElementById('omiipulse-release-data');
@@ -404,20 +560,25 @@ export async function initReleases() {
     }
   }
 
-  initDownloadCenter(initialSnapshot);
+  const centerEl = document.querySelector('[data-release-center]');
+  const controller = centerEl ? createDownloadCenterController(centerEl, initialSnapshot) : null;
 
-  // Progressive runtime refresh via same-origin cached Netlify Function
+  if (controller) {
+    await controller.refreshFromApi(false);
+    return;
+  }
+
+  // Non-download pages: refresh global CTA/badge bindings once
+  const mySeq = ++requestSeq;
   try {
     const res = await fetch('/api/releases', { headers: { Accept: 'application/json' } });
-    if (!res.ok) return;
+    if (!res.ok || mySeq !== requestSeq) return;
     const fresh = await res.json();
+    if (mySeq !== requestSeq) return;
     if (fresh && fresh.schemaVersion === 1) {
       updateGlobalReleaseBindings(fresh);
-      if (document.querySelector('[data-release-center]')) {
-        initDownloadCenter(fresh);
-      }
     }
   } catch {
-    // Offline or local static preview without Netlify Functions: keep build-time snapshot
+    // Offline or local static preview without Netlify Functions: retain build-time snapshot
   }
 }

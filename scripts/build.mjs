@@ -20,7 +20,14 @@ const escapeHtml = (value = '') => String(value)
   .replaceAll('"', '&quot;')
   .replaceAll("'", '&#039;');
 
-const safeJsonForScript = (obj) => JSON.stringify(obj).replaceAll('<', '\\u003c');
+const safeJsonForScript = (obj) => JSON.stringify(obj)
+  .replaceAll('<', '\\u003c')
+  .replaceAll('>', '\\u003e')
+  .replaceAll('&', '\\u0026')
+  .replaceAll('\u2028', '\\u2028')
+  .replaceAll('\u2029', '\\u2029');
+
+const isNonProductionContext = Boolean(process.env.CONTEXT && process.env.CONTEXT !== 'production');
 
 const icon = (name, className = 'icon') => `<svg class="${className}" aria-hidden="true"><use href="/assets/icons/sprite.svg#${name}"></use></svg>`;
 
@@ -648,7 +655,7 @@ function schemaFor(page, releaseSnapshot) {
     {'@type':'ListItem',position:2,name:page.title.split(' — ')[0],item:`${site.baseUrl}/${page.slug}/`}
   ]});
   if (page.faqSchema) base.push({ '@type':'FAQPage', mainEntity:commonFaqs.map(({q,a})=>({'@type':'Question',name:q,acceptedAnswer:{'@type':'Answer',text:a}})) });
-  return JSON.stringify({'@context':'https://schema.org','@graph':base});
+  return safeJsonForScript({'@context':'https://schema.org','@graph':base});
 }
 
 function helpersFor(page, releaseSnapshot) {
@@ -697,7 +704,7 @@ function renderDocument(page, body, releaseSnapshot) {
   <meta name="description" content="${escapeHtml(description)}">
   ${page.keywords?`<meta name="keywords" content="${escapeHtml(page.keywords)}">`:''}
   <meta name="author" content="OmiiPulse">
-  <meta name="robots" content="index, follow, max-image-preview:large">
+  <meta name="robots" content="${isNonProductionContext ? 'noindex, nofollow' : 'index, follow, max-image-preview:large'}">
   <meta name="theme-color" content="#6938ef">
   <link rel="canonical" href="${canonical}">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -738,7 +745,7 @@ function renderDocument(page, body, releaseSnapshot) {
 function specialPage({slug,title,description,content,noIndex=false}, releaseSnapshot) {
   const page = {slug,navKey:'',title,description};
   let html = renderDocument(page,content,releaseSnapshot);
-  if (noIndex) html = html.replace('content="index, follow, max-image-preview:large"','content="noindex, follow"');
+  if (noIndex && !isNonProductionContext) html = html.replace('content="index, follow, max-image-preview:large"','content="noindex, follow"');
   return {page,html};
 }
 

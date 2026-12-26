@@ -1,0 +1,38 @@
+name: CI Validation
+
+on:
+  push:
+    branches: [main, 'develop/**']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Build, check, and test (Node 24 LTS)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies cleanly
+        run: npm ci
+
+      - name: Build static site
+        env:
+          OMIIPULSE_OFFLINE_BUILD: '1'
+        run: npm run build
+
+      - name: Run structural and SEO checks
+        run: npm run check
+
+      - name: Run deterministic unit and output tests
+        run: npm test

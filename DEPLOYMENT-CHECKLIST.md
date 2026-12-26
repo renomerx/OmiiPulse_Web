@@ -87,10 +87,11 @@ Open `http://localhost:4173` and review mobile, tablet and desktop layouts. Test
 - [ ] **Bing Webmaster Tools:**
   - Verify site (or import from Google Search Console)
   - Submit `https://omiipulse.netlify.app/sitemap.xml`
-- [ ] **Automated Release Refresh (Requires Repo Secret):**
-  - Create a Netlify Build Hook in Netlify Site Settings -> Build & deploy -> Build hooks
-  - Add it as `NETLIFY_BUILD_HOOK` in this repository's GitHub Actions secrets so `.github/workflows/sync-releases.yml` can trigger static rebuilds automatically
-  - Optionally trigger `repository_dispatch` (`event_type: release-manifest-activated`) from `renomerx/omiipulse-releases` after activating a new manifest
+- [ ] **Build-Time Static SEO vs Runtime Manifest Sync:**
+  - At build time, `scripts/build.mjs` embeds validated release metadata into crawler-readable HTML, JSON-LD `SoftwareApplication`, and `sitemap.xml` (falling back to the bounded 30-day offline snapshot only on transient connectivity failures, never on withdrawn/invalid manifests).
+  - At runtime, `/api/releases` (same-origin cached Netlify Function with `ETag` and `Cache-Control: public, max-age=60, s-maxage=120, stale-while-revalidate=300`) dynamically refreshes displayed release version, download links, checksums, notes, and history without requiring a site redeploy or build hook.
+  - Non-production Netlify deploy contexts (`CONTEXT !== 'production'`) automatically emit `noindex, nofollow`.
+  - Validation-only CI lives in `.github/workflows/ci.yml` (Node.js 24 LTS, zero secrets or deployment hooks).
 - [ ] **Richer Changelogs Convention:**
   - In `renomerx/omiipulse-releases`, keep `docs/release-notes/v<version>.md` populated when publishing new releases so `releaseNotes` in `stable.json`/`beta.json` renders structured headings and bullet points automatically in the Download Center
 - [ ] Run Lighthouse on Home, Download, Pricing, Contact and Privacy Policy

@@ -1,14 +1,15 @@
 /**
- * Centralized OmiiPulse Release Management Service
+ * Centralized OmiiPulse Release Management Service (Hardened)
  *
  * Consumes the same authoritative schemaVersion 1 channel manifests as the
  * OmiiPulse Flutter in-app updater:
  *   - https://raw.githubusercontent.com/renomerx/omiipulse-releases/main/manifests/stable.json
  *   - https://raw.githubusercontent.com/renomerx/omiipulse-releases/main/manifests/beta.json
  *
- * Supplementary release history is fetched from the public GitHub Releases API
- * for renomerx/omiipulse-releases, never from /releases/latest alone, never from
- * temporary GitHub Actions artifacts, and never from private repositories.
+ * Active manifests are cross-checked against actual published, non-draft
+ * GitHub release assets (uploaded state, exact filename, sizeBytes, and
+ * SHA-256 digest when provided by GitHub API) without downloading or proxying
+ * the APK binary.
  */
 
 export const RELEASE_CONFIG = Object.freeze({
@@ -16,24 +17,34 @@ export const RELEASE_CONFIG = Object.freeze({
   repoName: 'omiipulse-releases',
   stableManifestUrl: 'https://raw.githubusercontent.com/renomerx/omiipulse-releases/main/manifests/stable.json',
   betaManifestUrl: 'https://raw.githubusercontent.com/renomerx/omiipulse-releases/main/manifests/beta.json',
-  releasesApiUrl: 'https://api.github.com/repos/renomerx/omiipulse-releases/releases?per_page=20',
+  releasesApiUrl: 'https://api.github.com/repos/renomerx/omiipulse-releases/releases?per_page=30',
+  releaseByTagApiBase: 'https://api.github.com/repos/renomerx/omiipulse-releases/releases/tags/',
   releasesPageUrl: 'https://github.com/renomerx/omiipulse-releases/releases',
   allowedApkPrefix: 'https://github.com/renomerx/omiipulse-releases/releases/download/',
   maxApkSizeBytes: 300 * 1024 * 1024, // 300 MiB (matches Flutter in-app updater)
+  maxManifestPayloadBytes: 64 * 1024, // 64 KiB cap for channel manifests
+  maxReleasesApiPayloadBytes: 2 * 1024 * 1024, // 2 MiB cap for GitHub Releases API JSON
   defaultTimeoutMs: 4500,
   defaultCacheTtlMs: 60 * 1000, // 60s in-memory cache
   maxRetries: 2,
+  maxFallbackAgeMs: 30 * 24 * 60 * 60 * 1000, // 30-day bounded freshness for offline build snapshots
 });
 
-const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+const SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const SHA256_RE = /^[a-fA-F0-9]{64}$/;
 const SAFE_APK_FILENAME_RE = /^[A-Za-z0-9._-]+\.apk$/;
+const SAFE_TAG_RE = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/;
+const ISO_8601_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 
 const inFlightRequests = new Map();
 const responseCache = new Map();
 
+function escapeRegExp(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 /**
- * Clears in-memory cache and in-flight map (useful for deterministic tests).
+ * Clears in-memory cache and in-flight deduplication map.
  */
 export function resetReleaseServiceCache() {
   inFlightRequests.clear();
@@ -41,7 +52,7 @@ export function resetReleaseServiceCache() {
 }
 
 /**
- * Formats byte count into human-readable MiB string.
+ * Formats byte count into human-readable MiB/KiB string.
  * @param {number} bytes
  * @returns {string}
  */
@@ -54,23 +65,32 @@ export function formatBytes(bytes) {
 }
 
 /**
- * Formats an ISO-8601 timestamp into a clean UTC/IST-friendly date string.
+ * Validates strict ISO-8601 timestamp string.
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isValidIsoTimestamp(value) {
+  if (typeof value !== 'string' || !ISO_8601_RE.test(value)) return false;
+  return !Number.isNaN(Date.parse(value));
+}
+
+/**
+ * Formats an ISO-8601 timestamp into a clean UTC date string.
  * @param {string} isoString
  * @returns {string}
  */
 export function formatReleaseDate(isoString) {
-  const ts = Date.parse(isoString);
-  if (Number.isNaN(ts)) return 'Unknown date';
+  if (!isValidIsoTimestamp(isoString)) return 'Unknown date';
   return new Intl.DateTimeFormat('en-IN', {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
     timeZone: 'UTC',
-  }).format(new Date(ts));
+  }).format(new Date(Date.parse(isoString)));
 }
 
 /**
- * Strips any HTML tags, dangerous schemes, and control characters from release notes.
+ * Strips HTML tags, control chars, and dangerous URI schemes from release notes.
  * @param {unknown} raw
  * @returns {string}
  */
@@ -80,6 +100,7 @@ export function sanitizeReleaseNotes(raw) {
     .replace(/\r\n?/g, '\n')
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
     .replace(/<[^>]*>/g, '')
+    .replace(/\b(?:javascript|vbscript|data):/gi, '')
     .trim()
     .slice(0, 8000);
 }
@@ -124,12 +145,15 @@ export function parseReleaseNotesBlocks(notes) {
 }
 
 /**
- * Validates that an APK download URL strictly points to the authorized
- * renomerx/omiipulse-releases GitHub Releases download path and matches
- * expected tag and filename consistency.
+ * Strictly validates an APK download URL against the authorized
+ * renomerx/omiipulse-releases GitHub Releases path, enforcing exact
+ * semantic version, tag, and APK filename + versionCode consistency.
+ *
+ * Rejects wrong-version-prefix matches (e.g. version 1.4.3 vs tag v1.4.30
+ * or filename omiipulse-1.4.30-10403.apk or omiipulse-1.4.3-99999.apk).
  *
  * @param {unknown} rawUrl
- * @param {{ version?: string, enforceConsistency?: boolean }} [opts]
+ * @param {{ version?: string, versionCode?: number, enforceConsistency?: boolean }} [opts]
  * @returns {{ valid: true, url: string, tag: string, fileName: string, releasePageUrl: string } | { valid: false, reason: string }}
  */
 export function validateApkUrl(rawUrl, opts = {}) {
@@ -144,11 +168,14 @@ export function validateApkUrl(rawUrl, opts = {}) {
     return { valid: false, reason: 'APK URL is malformed.' };
   }
 
-  if (parsed.protocol !== 'https:' || parsed.hostname !== 'github.com') {
-    return { valid: false, reason: 'APK URL must use HTTPS on github.com.' };
+  if (parsed.protocol !== 'https:' || parsed.hostname !== 'github.com' || parsed.port || parsed.username || parsed.password) {
+    return { valid: false, reason: 'APK URL must use standard HTTPS on github.com without credentials or custom ports.' };
   }
   if (parsed.search || parsed.hash) {
     return { valid: false, reason: 'APK URL must not include unexpected query parameters or fragments.' };
+  }
+  if (parsed.pathname !== rawUrl.slice('https://github.com'.length) || rawUrl.includes('..') || rawUrl.includes('%')) {
+    return { valid: false, reason: 'APK URL must not contain path traversal or encoded segments.' };
   }
 
   const relative = rawUrl.slice(RELEASE_CONFIG.allowedApkPrefix.length);
@@ -158,17 +185,36 @@ export function validateApkUrl(rawUrl, opts = {}) {
   }
 
   const [tag, fileName] = parts;
+  if (!SAFE_TAG_RE.test(tag)) {
+    return { valid: false, reason: `Release tag "${tag}" contains invalid characters.` };
+  }
   if (!SAFE_APK_FILENAME_RE.test(fileName)) {
     return { valid: false, reason: 'APK filename contains invalid characters or does not end with .apk.' };
   }
 
   if (opts.enforceConsistency !== false && opts.version) {
-    const baseVersion = opts.version.split('+')[0].split('-')[0];
-    if (!tag.includes(baseVersion)) {
-      return { valid: false, reason: `Release tag "${tag}" does not match declared version "${opts.version}".` };
+    const cleanVersion = opts.version.trim();
+    const coreVersion = cleanVersion.split('+')[0].split('-')[0];
+    // Tag must match exact v<coreVersion> or v<coreVersion>-<suffix> (never v1.4.30 or v11.4.3)
+    const exactTagRe = new RegExp(`^v${escapeRegExp(coreVersion)}(?:-[0-9A-Za-z._-]+)?$`);
+    if (!exactTagRe.test(tag)) {
+      return { valid: false, reason: `Release tag "${tag}" does not strictly match version "${cleanVersion}".` };
     }
-    if (!fileName.includes(baseVersion)) {
-      return { valid: false, reason: `APK filename "${fileName}" does not match declared version "${opts.version}".` };
+
+    if (Number.isInteger(opts.versionCode) && opts.versionCode > 0) {
+      // Exact publishing contract: omiipulse-<version>-<versionCode>.apk
+      const exactFileRe = new RegExp(`^omiipulse-${escapeRegExp(coreVersion)}-${opts.versionCode}\\.apk$`);
+      if (!exactFileRe.test(fileName)) {
+        return {
+          valid: false,
+          reason: `APK filename "${fileName}" does not strictly match expected omiipulse-${coreVersion}-${opts.versionCode}.apk.`,
+        };
+      }
+    } else {
+      const exactFileVersionRe = new RegExp(`^omiipulse-${escapeRegExp(coreVersion)}(?:-[0-9]+)?\\.apk$`);
+      if (!exactFileVersionRe.test(fileName)) {
+        return { valid: false, reason: `APK filename "${fileName}" does not strictly match version "${cleanVersion}".` };
+      }
     }
   }
 
@@ -224,7 +270,11 @@ export function validateChannelEntry(entry, channel) {
     }
   }
 
-  const urlCheck = validateApkUrl(apkUrl, { version: cleanVersion, enforceConsistency: true });
+  const urlCheck = validateApkUrl(apkUrl, {
+    version: cleanVersion,
+    versionCode,
+    enforceConsistency: true,
+  });
   if (!urlCheck.valid) {
     return { valid: false, reason: urlCheck.reason };
   }
@@ -240,8 +290,8 @@ export function validateChannelEntry(entry, channel) {
     };
   }
 
-  if (typeof publishedAt !== 'string' || Number.isNaN(Date.parse(publishedAt))) {
-    return { valid: false, reason: `Invalid publishedAt timestamp in ${channel} channel.` };
+  if (!isValidIsoTimestamp(publishedAt)) {
+    return { valid: false, reason: `Invalid ISO-8601 publishedAt timestamp in ${channel} channel.` };
   }
 
   if (typeof releaseNotes !== 'string') {
@@ -271,6 +321,7 @@ export function validateChannelEntry(entry, channel) {
       publishedAt,
       formattedDate: formatReleaseDate(publishedAt),
       releaseNotes: sanitizedNotes || `OmiiPulse ${cleanVersion} (build ${versionCode})`,
+      assetVerification: { status: 'pending', digestVerified: false, reason: null },
     },
   };
 }
@@ -291,7 +342,7 @@ export function validateManifestPayload(payload, expectedChannel) {
     return { valid: false, reason: `Unsupported manifest schemaVersion: ${String(payload.schemaVersion)}.` };
   }
 
-  if (typeof payload.publishedAt !== 'string' || Number.isNaN(Date.parse(payload.publishedAt))) {
+  if (!isValidIsoTimestamp(payload.publishedAt)) {
     return { valid: false, reason: 'Manifest top-level publishedAt timestamp is invalid.' };
   }
 
@@ -311,12 +362,59 @@ export function validateManifestPayload(payload, expectedChannel) {
   };
 }
 
+/**
+ * Reads a fetch Response body with strict byte-size enforcement while the
+ * caller's AbortController timeout remains active end-to-end.
+ */
+async function readBoundedText(res, maxBytes, controller) {
+  const contentLengthHeader = res.headers?.get?.('content-length');
+  if (contentLengthHeader) {
+    const declared = Number(contentLengthHeader);
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      controller.abort();
+      throw Object.assign(new Error(`Response payload exceeds ${maxBytes} bytes limit.`), { code: 'PAYLOAD_TOO_LARGE' });
+    }
+  }
+
+  if (res.body && typeof res.body.getReader === 'function') {
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let totalBytes = 0;
+    let text = '';
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        totalBytes += value.byteLength;
+        if (totalBytes > maxBytes) {
+          controller.abort();
+          try { await reader.cancel(); } catch { /* ignore */ }
+          throw Object.assign(new Error(`Response payload exceeds ${maxBytes} bytes limit.`), { code: 'PAYLOAD_TOO_LARGE' });
+        }
+        text += decoder.decode(value, { stream: true });
+      }
+      text += decoder.decode();
+      return text;
+    } finally {
+      reader.releaseLock();
+    }
+  }
+
+  const text = await res.text();
+  const byteLen = new TextEncoder().encode(text).byteLength;
+  if (byteLen > maxBytes) {
+    throw Object.assign(new Error(`Response payload exceeds ${maxBytes} bytes limit.`), { code: 'PAYLOAD_TOO_LARGE' });
+  }
+  return text;
+}
+
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 /**
- * Performs a bounded, deduplicated, conditional-request-capable fetch with retries.
+ * Performs an end-to-end bounded, deduplicated, payload-limited,
+ * conditional-request-capable JSON fetch with safe retry/backoff.
  */
 async function fetchJsonWithResilience(url, options = {}) {
   const {
@@ -324,6 +422,7 @@ async function fetchJsonWithResilience(url, options = {}) {
     timeoutMs = RELEASE_CONFIG.defaultTimeoutMs,
     maxRetries = RELEASE_CONFIG.maxRetries,
     cacheTtlMs = RELEASE_CONFIG.defaultCacheTtlMs,
+    maxPayloadBytes = RELEASE_CONFIG.maxManifestPayloadBytes,
     bypassCache = false,
   } = options;
 
@@ -351,12 +450,11 @@ async function fetchJsonWithResilience(url, options = {}) {
           Accept: 'application/json',
           'User-Agent': 'OmiiPulse-Web/2.0 (+https://omiipulse.netlify.app)',
         };
-        if (cached?.etag) {
+        if (cached?.etag && !bypassCache) {
           headers['If-None-Match'] = cached.etag;
         }
 
         const res = await fetchImpl(url, { headers, signal: controller.signal });
-        clearTimeout(timer);
 
         if (res.status === 304 && cached) {
           const refreshed = { ...cached.result, cached: true };
@@ -379,15 +477,27 @@ async function fetchJsonWithResilience(url, options = {}) {
         if (!res.ok) {
           lastError = `HTTP ${res.status}`;
           if (res.status >= 500 && attempt < maxRetries) {
-            await sleep(250 * 2 ** attempt + Math.floor(Math.random() * 100));
+            clearTimeout(timer);
+            await sleep(200 * 2 ** attempt + Math.floor(Math.random() * 80));
             continue;
           }
           return { status: 'upstream_error', httpStatus: res.status, error: lastError };
         }
 
+        // Keep timer active through full body read to catch slow response bodies
+        let rawText;
+        try {
+          rawText = await readBoundedText(res, maxPayloadBytes, controller);
+        } catch (readErr) {
+          if (readErr?.code === 'PAYLOAD_TOO_LARGE') {
+            return { status: 'invalid_manifest', httpStatus: res.status, error: readErr.message };
+          }
+          throw readErr;
+        }
+
         let data;
         try {
-          data = await res.json();
+          data = JSON.parse(rawText);
         } catch {
           return { status: 'invalid_manifest', httpStatus: res.status, error: 'Response body is not valid JSON.' };
         }
@@ -397,12 +507,16 @@ async function fetchJsonWithResilience(url, options = {}) {
         responseCache.set(url, { fetchedAt: Date.now(), etag, result });
         return result;
       } catch (err) {
-        clearTimeout(timer);
-        lastError = err?.name === 'AbortError' ? `Request timed out after ${timeoutMs}ms` : (err?.message || 'Network failure');
+        lastError = err?.name === 'AbortError'
+          ? `Request timed out after ${timeoutMs}ms`
+          : (err?.message || 'Network failure');
         if (attempt < maxRetries) {
-          await sleep(250 * 2 ** attempt + Math.floor(Math.random() * 100));
+          clearTimeout(timer);
+          await sleep(200 * 2 ** attempt + Math.floor(Math.random() * 80));
           continue;
         }
+      } finally {
+        clearTimeout(timer);
       }
     }
     return { status: 'upstream_error', httpStatus: 0, error: lastError };
@@ -417,13 +531,80 @@ async function fetchJsonWithResilience(url, options = {}) {
 }
 
 /**
+ * Cross-checks an active validated channel manifest against an actual GitHub
+ * release object. Returns `{ ok: true, release }` or `{ ok: false, reason }`.
+ */
+export function verifyManifestAgainstReleaseObject(channelRelease, ghRelease) {
+  if (!ghRelease || typeof ghRelease !== 'object') {
+    return { ok: false, reason: `Published GitHub release "${channelRelease.tag}" was not found.` };
+  }
+  if (ghRelease.draft === true) {
+    return { ok: false, reason: `GitHub release "${channelRelease.tag}" is a draft and cannot be served.` };
+  }
+  if (channelRelease.channel === 'stable' && ghRelease.prerelease === true) {
+    return { ok: false, reason: `GitHub release "${channelRelease.tag}" is marked prerelease and cannot be promoted as Stable.` };
+  }
+
+  const assets = Array.isArray(ghRelease.assets) ? ghRelease.assets : [];
+  const asset = assets.find((a) => (
+    a && typeof a === 'object'
+    && a.name === channelRelease.fileName
+    && a.browser_download_url === channelRelease.apkUrl
+  ));
+
+  if (!asset) {
+    return {
+      ok: false,
+      reason: `Expected APK asset "${channelRelease.fileName}" is missing from release "${channelRelease.tag}".`,
+    };
+  }
+  if (typeof asset.state === 'string' && asset.state !== 'uploaded') {
+    return {
+      ok: false,
+      reason: `APK asset "${channelRelease.fileName}" is not in uploaded state (state: ${asset.state}).`,
+    };
+  }
+  if (Number.isInteger(asset.size) && asset.size !== channelRelease.sizeBytes) {
+    return {
+      ok: false,
+      reason: `APK size mismatch for "${channelRelease.fileName}" (manifest: ${channelRelease.sizeBytes}, release: ${asset.size}).`,
+    };
+  }
+
+  let digestVerified = false;
+  if (typeof asset.digest === 'string' && asset.digest.startsWith('sha256:')) {
+    const assetSha = asset.digest.slice('sha256:'.length).trim().toLowerCase();
+    if (!SHA256_RE.test(assetSha) || assetSha !== channelRelease.sha256) {
+      return {
+        ok: false,
+        reason: `SHA-256 digest mismatch for "${channelRelease.fileName}" between manifest and GitHub release asset.`,
+      };
+    }
+    digestVerified = true;
+  }
+
+  return {
+    ok: true,
+    assetVerification: {
+      status: 'verified',
+      releaseId: ghRelease.id ?? null,
+      digestVerified,
+      reason: null,
+    },
+  };
+}
+
+/**
  * Fetches and validates a single channel manifest.
  * @param {'stable' | 'beta'} channel
  * @param {object} [options]
  */
 export async function fetchChannelManifest(channel, options = {}) {
   const url = channel === 'stable' ? RELEASE_CONFIG.stableManifestUrl : RELEASE_CONFIG.betaManifestUrl;
-  const response = await fetchJsonWithResilience(url, options);
+  const response = await fetchJsonWithResilience(url, {
+    ...options,
+    maxPayloadBytes: RELEASE_CONFIG.maxManifestPayloadBytes,
+  });
 
   if (response.status !== 'ok') {
     return {
@@ -458,8 +639,8 @@ export async function fetchChannelManifest(channel, options = {}) {
 
 /**
  * Normalizes supplementary GitHub Releases API items into verified history entries.
- * Draft releases, releases without a valid APK asset under renomerx/omiipulse-releases,
- * or oversized APKs (> 300 MiB) are excluded.
+ * Draft releases, incomplete uploads, invalid URLs, or oversized APKs (> 300 MiB)
+ * are excluded.
  *
  * @param {unknown} rawReleases
  * @param {{ stableTag?: string, betaTag?: string }} [activeTags]
@@ -473,16 +654,23 @@ export function normalizeReleaseHistory(rawReleases, activeTags = {}) {
     const assets = Array.isArray(item.assets) ? item.assets : [];
     const apkAsset = assets.find((asset) => {
       if (!asset || typeof asset !== 'object') return false;
+      if (typeof asset.state === 'string' && asset.state !== 'uploaded') return false;
       const urlCheck = validateApkUrl(asset.browser_download_url, { enforceConsistency: false });
-      return urlCheck.valid && Number.isInteger(asset.size) && asset.size > 0 && asset.size <= RELEASE_CONFIG.maxApkSizeBytes;
+      return urlCheck.valid
+        && asset.name === urlCheck.fileName
+        && Number.isInteger(asset.size)
+        && asset.size > 0
+        && asset.size <= RELEASE_CONFIG.maxApkSizeBytes;
     });
 
     if (!apkAsset) continue;
     const urlCheck = validateApkUrl(apkAsset.browser_download_url, { enforceConsistency: false });
     if (!urlCheck.valid) continue;
 
-    const tag = typeof item.tag_name === 'string' ? item.tag_name : urlCheck.tag;
-    const publishedAt = item.published_at || item.created_at || '';
+    const tag = typeof item.tag_name === 'string' && SAFE_TAG_RE.test(item.tag_name) ? item.tag_name : urlCheck.tag;
+    const publishedAt = isValidIsoTimestamp(item.published_at)
+      ? item.published_at
+      : (isValidIsoTimestamp(item.created_at) ? item.created_at : '');
     const isCurrentStable = Boolean(activeTags.stableTag && tag === activeTags.stableTag);
     const isCurrentBeta = Boolean(activeTags.betaTag && tag === activeTags.betaTag);
 
@@ -496,12 +684,12 @@ export function normalizeReleaseHistory(rawReleases, activeTags = {}) {
       isCurrentBeta,
       isHistorical: !isCurrentStable && !isCurrentBeta,
       apkUrl: urlCheck.url,
-      fileName: apkAsset.name || urlCheck.fileName,
+      fileName: apkAsset.name,
       sizeBytes: apkAsset.size,
       formattedSize: formatBytes(apkAsset.size),
       publishedAt,
-      formattedDate: formatReleaseDate(publishedAt),
-      releasePageUrl: item.html_url || urlCheck.releasePageUrl,
+      formattedDate: publishedAt ? formatReleaseDate(publishedAt) : 'Unknown date',
+      releasePageUrl: urlCheck.releasePageUrl,
       notes: sanitizeReleaseNotes(item.body || ''),
     });
   }
@@ -510,19 +698,96 @@ export function normalizeReleaseHistory(rawReleases, activeTags = {}) {
 }
 
 /**
+ * Cross-checks a channel result against the fetched releases list (or targeted
+ * tag lookup when the tag isn't on the first page of releases).
+ */
+async function crossCheckChannel(channelRes, historyRes, options) {
+  if (channelRes.status !== 'available' || !channelRes.release) return channelRes;
+  const rel = channelRes.release;
+
+  if (historyRes.status !== 'ok' || !Array.isArray(historyRes.data)) {
+    // Transient GitHub API failure (rate limit / network error): keep manifest
+    // usable but clearly mark verification as unverified_transient.
+    return {
+      ...channelRes,
+      release: {
+        ...rel,
+        assetVerification: {
+          status: 'unverified_transient',
+          digestVerified: false,
+          reason: `GitHub Releases API check skipped (${historyRes.status}).`,
+        },
+      },
+    };
+  }
+
+  let ghRelease = historyRes.data.find((item) => item && item.tag_name === rel.tag);
+  if (!ghRelease) {
+    // Targeted tag lookup avoids false negatives when release history exceeds page size
+    const tagRes = await fetchJsonWithResilience(
+      `${RELEASE_CONFIG.releaseByTagApiBase}${encodeURIComponent(rel.tag)}`,
+      { ...options, maxPayloadBytes: RELEASE_CONFIG.maxManifestPayloadBytes }
+    );
+    if (tagRes.status === 'ok') {
+      ghRelease = tagRes.data;
+    } else if (tagRes.status !== 'not_published') {
+      return {
+        ...channelRes,
+        release: {
+          ...rel,
+          assetVerification: {
+            status: 'unverified_transient',
+            digestVerified: false,
+            reason: `Tag lookup unavailable (${tagRes.status}).`,
+          },
+        },
+      };
+    }
+  }
+
+  const check = verifyManifestAgainstReleaseObject(rel, ghRelease);
+  if (!check.ok) {
+    return {
+      channel: channelRes.channel,
+      status: 'invalid_manifest',
+      httpStatus: channelRes.httpStatus,
+      error: check.reason,
+      release: null,
+    };
+  }
+
+  return {
+    ...channelRes,
+    release: {
+      ...rel,
+      assetVerification: check.assetVerification,
+    },
+  };
+}
+
+/**
  * Fetches complete release snapshot across stable manifest, beta manifest,
- * and supplementary GitHub Releases history.
+ * and published GitHub Releases (cross-checking active manifests against
+ * actual release assets).
  *
- * Prioritizes an activated valid stable channel over beta. Never promotes
- * draft, invalid, or unactivated releases to the primary download experience.
+ * Prioritizes an activated validated stable channel over beta. Never promotes
+ * draft, invalid, mismatched, or unactivated releases to the primary download.
  *
  * @param {object} [options]
  */
 export async function getReleaseSnapshot(options = {}) {
-  const [stableRes, betaRes, historyRes] = await Promise.all([
+  const [rawStableRes, rawBetaRes, historyRes] = await Promise.all([
     fetchChannelManifest('stable', options),
     fetchChannelManifest('beta', options),
-    fetchJsonWithResilience(RELEASE_CONFIG.releasesApiUrl, options),
+    fetchJsonWithResilience(RELEASE_CONFIG.releasesApiUrl, {
+      ...options,
+      maxPayloadBytes: RELEASE_CONFIG.maxReleasesApiPayloadBytes,
+    }),
+  ]);
+
+  const [stableRes, betaRes] = await Promise.all([
+    crossCheckChannel(rawStableRes, historyRes, options),
+    crossCheckChannel(rawBetaRes, historyRes, options),
   ]);
 
   const stable = stableRes.status === 'available' ? stableRes.release : null;
@@ -548,14 +813,14 @@ export async function getReleaseSnapshot(options = {}) {
   let availabilityState = 'unavailable';
   if (primary) {
     availabilityState = 'available';
+  } else if (stableRes.status === 'invalid_manifest' || betaRes.status === 'invalid_manifest') {
+    availabilityState = 'invalid_manifest';
+  } else if (stableRes.status === 'not_published' && betaRes.status === 'not_published') {
+    availabilityState = 'not_published';
   } else if (stableRes.status === 'rate_limited' || betaRes.status === 'rate_limited') {
     availabilityState = 'rate_limited';
   } else if (stableRes.status === 'upstream_error' || betaRes.status === 'upstream_error') {
     availabilityState = 'upstream_error';
-  } else if (stableRes.status === 'not_published' && betaRes.status === 'not_published') {
-    availabilityState = 'not_published';
-  } else if (stableRes.status === 'invalid_manifest' || betaRes.status === 'invalid_manifest') {
-    availabilityState = 'invalid_manifest';
   }
 
   return {

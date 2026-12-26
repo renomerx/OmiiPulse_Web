@@ -26,9 +26,9 @@ jobs:
       - name: Install dependencies cleanly
         run: npm ci
 
-      - name: Build static site
+      - name: Build static site with deterministic fixture
         env:
-          OMIIPULSE_OFFLINE_BUILD: '1'
+          OMIIPULSE_RELEASE_FIXTURE: tests/fixtures/release-snapshot.json
         run: npm run build
 
       - name: Run structural and SEO checks

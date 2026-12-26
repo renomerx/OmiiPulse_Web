@@ -15,7 +15,7 @@ import {
 } from '../src/lib/release-service.mjs';
 import { loadBuildReleaseSnapshot } from '../src/lib/release-build-loader.mjs';
 import releasesHandler from '../netlify/functions/releases.mjs';
-import { isSafeApkUrl } from '../src/static/assets/js/releases.js';
+import { isSafeApkUrl, createDownloadCenterController } from '../src/static/assets/js/releases.js';
 
 const BETA_SHA = '85ddab5a414266ec400a5106c274902bf81c06cacfe1fb8e6958d6735d0ed1f0';
 const STABLE_SHA = 'a'.repeat(64);
@@ -338,6 +338,61 @@ describe('Channel Resolution, Cross-Check, Fallback & Resilience', () => {
       });
       assert.equal(expired.source, 'fallback-expired');
       assert.equal(expired.primary, null);
+
+      // Per-channel fallback: beta explicitly withdrawn (not_published) while stable
+      // has upstream_error MUST NOT resurrect beta from release-fallback.json.
+      const mixedWithdrawn = await loadBuildReleaseSnapshot({
+        nowMs: Date.parse('2026-12-20T00:00:00Z'),
+        getSnapshotImpl: async () => ({
+          schemaVersion: 1,
+          fetchedAt: '2026-12-20T00:00:00Z',
+          source: 'live',
+          availabilityState: 'upstream_error',
+          primaryChannel: null,
+          primary: null,
+          channels: {
+            stable: { status: 'upstream_error', error: 'timeout', release: null },
+            beta: { status: 'not_published', error: null, release: null },
+          },
+          historyStatus: 'upstream_error',
+          history: [],
+        }),
+      });
+      assert.equal(mixedWithdrawn.channels.beta.status, 'not_published');
+      assert.equal(mixedWithdrawn.channels.beta.release, null);
+      assert.equal(mixedWithdrawn.primary, null);
+
+      // Per-channel fallback: beta explicitly invalid_manifest while stable has
+      // upstream_error MUST NOT resurrect beta either.
+      const mixedInvalid = await loadBuildReleaseSnapshot({
+        nowMs: Date.parse('2026-12-20T00:00:00Z'),
+        getSnapshotImpl: async () => ({
+          schemaVersion: 1,
+          fetchedAt: '2026-12-20T00:00:00Z',
+          source: 'live',
+          availabilityState: 'invalid_manifest',
+          primaryChannel: null,
+          primary: null,
+          channels: {
+            stable: { status: 'upstream_error', error: 'timeout', release: null },
+            beta: { status: 'invalid_manifest', error: 'sha mismatch', release: null },
+          },
+          historyStatus: 'upstream_error',
+          history: [],
+        }),
+      });
+      assert.equal(mixedInvalid.channels.beta.status, 'invalid_manifest');
+      assert.equal(mixedInvalid.channels.beta.release, null);
+      assert.equal(mixedInvalid.primary, null);
+
+      // Deterministic fixture override ignores 30-day production expiry clock
+      const fixtureSnap = await loadBuildReleaseSnapshot({
+        nowMs: Date.parse('2030-01-01T00:00:00Z'),
+        fixtureFile: 'tests/fixtures/release-snapshot.json',
+      });
+      assert.equal(fixtureSnap.source, 'fixture');
+      assert.equal(fixtureSnap.isStale, false);
+      assert.equal(fixtureSnap.primary.versionTag, 'v1.0.0');
     } finally {
       if (prev !== undefined) process.env.OMIIPULSE_OFFLINE_BUILD = prev;
     }
@@ -397,5 +452,129 @@ describe('Hardened Netlify /api/releases Function', () => {
     );
     assert.equal(rateRes.status, 429);
     assert.equal(rateRes.headers.get('retry-after'), '60');
+  });
+
+  it('download center processes structured HTTP 503 invalid_manifest and clears stale links/checksum', async () => {
+    function makeEl(tag = 'div', attrs = {}) {
+      const listeners = {};
+      const attrMap = { ...attrs };
+      const children = [];
+      return {
+        tagName: tag.toUpperCase(),
+        textContent: '',
+        hidden: false,
+        disabled: false,
+        className: '',
+        children,
+        classList: {
+          toggle() {},
+        },
+        getAttribute: (k) => (k in attrMap ? attrMap[k] : null),
+        setAttribute: (k, v) => { attrMap[k] = String(v); },
+        removeAttribute: (k) => { delete attrMap[k]; },
+        addEventListener: (ev, fn) => { listeners[ev] = fn; },
+        append: (...nodes) => children.push(...nodes),
+        appendChild: (node) => { children.push(node); return node; },
+        querySelector: () => null,
+        querySelectorAll: () => [],
+      };
+    }
+
+    const cardBody = makeEl('div');
+    const unavailableBox = makeEl('div');
+    unavailableBox.hidden = true;
+    const downloadBtn = makeEl('a', {
+      href: VALID_BETA_MANIFEST.channels.beta.apkUrl,
+      target: '_blank',
+      rel: 'noopener noreferrer',
+    });
+    const copyShaBtn = makeEl('button', { 'data-copy-value': BETA_SHA });
+    const unavailableTitle = makeEl('h3');
+    const unavailableDesc = makeEl('p');
+    const statusBanner = makeEl('p');
+
+    const map = {
+      '[data-release-card-body]': cardBody,
+      '[data-release-unavailable]': unavailableBox,
+      '[data-center-download]': downloadBtn,
+      '[data-copy-sha256]': copyShaBtn,
+      '[data-unavailable-title]': unavailableTitle,
+      '[data-unavailable-desc]': unavailableDesc,
+      '[data-channel-status-banner]': statusBanner,
+    };
+
+    const centerEl = {
+      querySelector: (sel) => map[sel] || null,
+      querySelectorAll: () => [],
+    };
+
+    const prevDocument = globalThis.document;
+    const prevFetch = globalThis.fetch;
+    globalThis.document = {
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createElement: (t) => makeEl(t),
+    };
+
+    try {
+      const initial = {
+        schemaVersion: 1,
+        availabilityState: 'available',
+        primaryChannel: 'beta',
+        primary: validateManifestPayload(VALID_BETA_MANIFEST, 'beta').release,
+        channels: {
+          stable: { status: 'not_published', error: null, release: null },
+          beta: { status: 'available', error: null, release: validateManifestPayload(VALID_BETA_MANIFEST, 'beta').release },
+        },
+        historyStatus: 'ok',
+        history: [],
+      };
+
+      const controller = createDownloadCenterController(centerEl, initial);
+      assert.equal(cardBody.hidden, false);
+      assert.equal(downloadBtn.getAttribute('href'), VALID_BETA_MANIFEST.channels.beta.apkUrl);
+
+      // Simulate transient HTTP 503 upstream_error -> MUST keep existing valid release
+      globalThis.fetch = async () => new Response(JSON.stringify({
+        schemaVersion: 1,
+        availabilityState: 'upstream_error',
+        primaryChannel: null,
+        primary: null,
+        channels: {
+          stable: { status: 'upstream_error', error: 'timeout', release: null },
+          beta: { status: 'upstream_error', error: 'timeout', release: null },
+        },
+        history: [],
+      }), { status: 503 });
+
+      await controller.refreshFromApi(false);
+      assert.equal(cardBody.hidden, false);
+      assert.equal(downloadBtn.getAttribute('href'), VALID_BETA_MANIFEST.channels.beta.apkUrl);
+
+      // Simulate authoritative HTTP 503 invalid_manifest -> MUST clear stale link & checksum
+      globalThis.fetch = async () => new Response(JSON.stringify({
+        schemaVersion: 1,
+        availabilityState: 'invalid_manifest',
+        primaryChannel: null,
+        primary: null,
+        channels: {
+          stable: { status: 'not_published', error: null, release: null },
+          beta: { status: 'invalid_manifest', error: 'SHA-256 mismatch', release: null },
+        },
+        historyStatus: 'ok',
+        history: [],
+      }), { status: 503 });
+
+      await controller.refreshFromApi(false);
+      assert.equal(cardBody.hidden, true);
+      assert.equal(unavailableBox.hidden, false);
+      assert.equal(downloadBtn.getAttribute('href'), '/download/');
+      assert.equal(downloadBtn.getAttribute('target'), null);
+      assert.equal(copyShaBtn.getAttribute('data-copy-value'), '');
+      assert.match(unavailableTitle.textContent, /Integrity Check/i);
+    } finally {
+      globalThis.document = prevDocument;
+      globalThis.fetch = prevFetch;
+    }
   });
 });

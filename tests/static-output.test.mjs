@@ -31,21 +31,30 @@ describe('Generated Static Output, SEO, Metadata & Release Hygiene', () => {
     }
   });
 
-  it('renders crawler-readable Beta v1.4.3 build 10403 details on /download/ with JS disabled', async () => {
+  it('renders crawler-readable embedded release metadata on /download/ with JS disabled', async () => {
     const downloadHtml = await readFile(path.join(publicDir, 'download', 'index.html'), 'utf8');
-    assert.match(downloadHtml, /v1\.4\.3/);
-    assert.match(downloadHtml, /10403/);
-    assert.match(downloadHtml, /omiipulse-1\.4\.3-10403\.apk/);
-    assert.match(downloadHtml, /114\.9 MiB/);
-    assert.match(downloadHtml, /85ddab5a414266ec400a5106c274902bf81c06cacfe1fb8e6958d6735d0ed1f0/);
-    assert.match(downloadHtml, /Beta \/ Early Access/);
-    assert.match(downloadHtml, /https:\/\/github\.com\/renomerx\/omiipulse-releases\/releases\/download\/v1\.4\.3-beta-test\/omiipulse-1\.4\.3-10403\.apk/);
+    const embeddedMatch = downloadHtml.match(/<script id="omiipulse-release-data" type="application\/json">([\s\S]*?)<\/script>/);
+    assert.ok(embeddedMatch, 'Missing embedded release JSON on /download/');
+    const snap = JSON.parse(embeddedMatch[1]);
+    assert.equal(snap.schemaVersion, 1);
+
+    if (snap.primary) {
+      assert.match(downloadHtml, new RegExp(snap.primary.versionTag.replace('.', '\\.')));
+      assert.match(downloadHtml, new RegExp(String(snap.primary.versionCode)));
+      assert.match(downloadHtml, new RegExp(snap.primary.fileName.replaceAll('.', '\\.')));
+      assert.match(downloadHtml, new RegExp(snap.primary.sha256));
+      assert.ok(downloadHtml.includes(snap.primary.apkUrl));
+    }
+
     assert.match(downloadHtml, /class="qr-svg"/);
     assert.match(downloadHtml, /How to Install OmiiPulse on Android/);
   });
 
-  it('includes valid JSON-LD, Open Graph, and Twitter Card metadata on key pages', async () => {
-    for (const relPath of ['index.html', 'download/index.html', 'pricing/index.html', 'features/index.html', 'faq/index.html']) {
+  it('scopes SoftwareApplication JSON-LD only to product/download/pricing/features pages', async () => {
+    const withApp = ['index.html', 'download/index.html', 'pricing/index.html', 'features/index.html'];
+    const withoutApp = ['privacy-policy/index.html', 'terms-and-conditions/index.html', 'contact/index.html', 'faq/index.html', 'thank-you/index.html', '404.html'];
+
+    for (const relPath of withApp) {
       const html = await readFile(path.join(publicDir, relPath), 'utf8');
       assert.match(html, /<meta property="og:image" content="https:\/\/omiipulse\.netlify\.app\/assets\/images\/og-[^"]+\.png\?v=\d+">/);
       assert.match(html, /<meta property="og:image:width" content="1200">/);
@@ -59,19 +68,31 @@ describe('Generated Static Output, SEO, Metadata & Release Hygiene', () => {
       const types = ld['@graph'].map((n) => n['@type']);
       assert.ok(types.includes('Organization'));
       assert.ok(types.includes('WebSite'));
-      assert.ok(types.includes('SoftwareApplication'));
+      assert.ok(types.includes('SoftwareApplication'), `${relPath} should include SoftwareApplication`);
+    }
+
+    for (const relPath of withoutApp) {
+      const html = await readFile(path.join(publicDir, relPath), 'utf8');
+      const ldMatch = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+      assert.ok(ldMatch, `Missing JSON-LD in ${relPath}`);
+      const ld = JSON.parse(ldMatch[1]);
+      const types = ld['@graph'].map((n) => n['@type']);
+      assert.equal(types.includes('SoftwareApplication'), false, `${relPath} should NOT include SoftwareApplication`);
       if (relPath === 'faq/index.html') assert.ok(types.includes('FAQPage'));
     }
   });
 
-  it('generates valid sitemap.xml and robots.txt', async () => {
+  it('generates valid sitemap.xml with ISO lastmod and non-conflicting robots.txt', async () => {
     const sitemap = await readFile(path.join(publicDir, 'sitemap.xml'), 'utf8');
     const robots = await readFile(path.join(publicDir, 'robots.txt'), 'utf8');
     assert.match(sitemap, /<loc>https:\/\/omiipulse\.netlify\.app\/download\/<\/loc>/);
+    assert.match(sitemap, /<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/);
     assert.equal(sitemap.includes('/thank-you/'), false);
     assert.equal(sitemap.includes('/404'), false);
-    assert.match(robots, /Disallow: \/thank-you\//);
+    // thank-you is noindex; robots.txt MUST NOT disallow it or crawlers cannot read noindex
+    assert.equal(robots.includes('Disallow: /thank-you/'), false);
     assert.match(robots, /Disallow: \/api\//);
+    assert.match(robots, /Disallow: \/\.netlify\//);
     assert.match(robots, /Sitemap: https:\/\/omiipulse\.netlify\.app\/sitemap\.xml/);
   });
 

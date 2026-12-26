@@ -623,33 +623,42 @@ function footer(release) {
   <button class="scroll-top" type="button" data-scroll-top aria-label="Scroll to top">${icon('arrow-up')}</button>`;
 }
 
+const SOFTWARE_APP_SLUGS = new Set(['', 'download', 'features', 'pricing']);
+
+function parseSiteDateIso(value) {
+  const ts = Date.parse(`${value} UTC`);
+  if (Number.isNaN(ts)) return null;
+  return new Date(ts).toISOString().slice(0, 10);
+}
+
 function schemaFor(page, releaseSnapshot) {
   const rel = releaseSnapshot?.primary;
-  const softwareApp = {
-    '@type': 'SoftwareApplication',
-    '@id': `${site.baseUrl}/#app`,
-    name: rel?.isPrerelease ? 'OmiiPulse Android (Beta)' : 'OmiiPulse Android',
-    operatingSystem: 'Android',
-    applicationCategory: 'EducationalApplication',
-    downloadUrl: rel ? rel.apkUrl : `${site.baseUrl}/download/`,
-    fileFormat: 'application/vnd.android.package-archive',
-    offers: [
-      { '@type': 'Offer', name: 'OmiiPulse Free', price: '0', priceCurrency: 'INR' },
-      { '@type': 'Offer', name: 'OmiiPulse Pro Annual (365 days)', price: '99', priceCurrency: 'INR' },
-    ],
-  };
-  if (rel) {
-    softwareApp.softwareVersion = rel.version;
-    softwareApp.fileSize = rel.formattedSize;
-    softwareApp.datePublished = rel.publishedAt;
-    softwareApp.releaseNotes = rel.releaseNotes;
-  }
-
   const base = [
     { '@type':'Organization', '@id':`${site.baseUrl}/#organization`, name:site.name, legalName:site.legalDisplayName, url:`${site.baseUrl}/`, logo:`${site.baseUrl}/assets/icons/icon-512.png`, description:site.description, founder:{'@type':'Person',name:site.foundedBy,url:site.portfolioUrl}, address:{'@type':'PostalAddress',addressLocality:site.city,addressRegion:site.state,postalCode:site.postalCode,addressCountry:'IN'}, contactPoint:[{'@type':'ContactPoint',contactType:'customer support',email:site.supportEmail,availableLanguage:['English','Hindi']},{'@type':'ContactPoint',contactType:'privacy and grievance',email:site.privacyEmail}], areaServed:{'@type':'Country',name:'India'} },
     { '@type':'WebSite', '@id':`${site.baseUrl}/#website`, url:`${site.baseUrl}/`, name:site.name, publisher:{'@id':`${site.baseUrl}/#organization`}, inLanguage:'en-IN' },
-    softwareApp,
   ];
+  if (SOFTWARE_APP_SLUGS.has(page.slug)) {
+    const softwareApp = {
+      '@type': 'SoftwareApplication',
+      '@id': `${site.baseUrl}/#app`,
+      name: rel?.isPrerelease ? 'OmiiPulse Android (Beta)' : 'OmiiPulse Android',
+      operatingSystem: 'Android',
+      applicationCategory: 'EducationalApplication',
+      downloadUrl: rel ? rel.apkUrl : `${site.baseUrl}/download/`,
+      fileFormat: 'application/vnd.android.package-archive',
+      offers: [
+        { '@type': 'Offer', name: 'OmiiPulse Free', price: '0', priceCurrency: 'INR' },
+        { '@type': 'Offer', name: 'OmiiPulse Pro Annual (365 days)', price: '99', priceCurrency: 'INR' },
+      ],
+    };
+    if (rel) {
+      softwareApp.softwareVersion = rel.version;
+      softwareApp.fileSize = rel.formattedSize;
+      softwareApp.datePublished = rel.publishedAt;
+      softwareApp.releaseNotes = rel.releaseNotes;
+    }
+    base.push(softwareApp);
+  }
   if (page.slug) base.push({ '@type':'BreadcrumbList', itemListElement:[
     {'@type':'ListItem',position:1,name:'Home',item:`${site.baseUrl}/`},
     {'@type':'ListItem',position:2,name:page.title.split(' — ')[0],item:`${site.baseUrl}/${page.slug}/`}
@@ -775,21 +784,22 @@ async function build() {
 
   const releaseDateIso = releaseSnapshot?.primary?.publishedAt
     ? releaseSnapshot.primary.publishedAt.slice(0, 10)
-    : '2026-12-09';
-  const siteDateIso = '2026-12-09';
+    : null;
+  const siteDateIso = parseSiteDateIso(site.lastUpdated);
 
   const sitemapEntries = allPages.map((page) => {
     const loc = `${site.baseUrl}${page.slug ? `/${page.slug}/` : '/'}`;
     const isDynamic = page.slug === '' || page.slug === 'download';
-    const lastmod = isDynamic ? releaseDateIso : siteDateIso;
+    const lastmod = (isDynamic && releaseDateIso) ? releaseDateIso : siteDateIso;
     const freq = isDynamic ? 'weekly' : 'monthly';
     const priority = page.slug === '' ? '1.0' : (page.slug === 'download' ? '0.9' : '0.7');
-    return `  <url><loc>${loc}</loc><lastmod>${lastmod}</lastmod><changefreq>${freq}</changefreq><priority>${priority}</priority></url>`;
+    const lastmodTag = lastmod ? `<lastmod>${lastmod}</lastmod>` : '';
+    return `  <url><loc>${loc}</loc>${lastmodTag}<changefreq>${freq}</changefreq><priority>${priority}</priority></url>`;
   });
   const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${sitemapEntries.join('\n')}\n</urlset>\n`;
   await writeFile(path.join(out,'sitemap.xml'),sitemap);
 
-  await writeFile(path.join(out,'robots.txt'),`User-agent: *\nAllow: /\nDisallow: /thank-you/\nDisallow: /api/\nDisallow: /.netlify/\n\nSitemap: ${site.baseUrl}/sitemap.xml\n`);
+  await writeFile(path.join(out,'robots.txt'),`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /.netlify/\n\nSitemap: ${site.baseUrl}/sitemap.xml\n`);
   await writeFile(path.join(out,'_redirects'),`/api/releases /.netlify/functions/releases 200\n/home / 301\n/privacy /privacy-policy/ 301\n/terms /terms-and-conditions/ 301\n`);
 
   console.log(`Generated ${allPages.length + 2} HTML pages in ${out} (release source: ${releaseSnapshot.source}, primary: ${releaseSnapshot.primary?.versionTag || 'none'})`);

@@ -424,16 +424,42 @@ export function createDownloadCenterController(center, initialSnapshot = null) {
       const res = await fetch('/api/releases', { headers: { Accept: 'application/json' } });
       if (mySeq !== requestSeq) return; // Stale response superseded by newer request
 
-      if (!res.ok) {
-        if (isManual) announce('Unable to refresh release metadata right now.');
+      if (res.ok) {
+        const fresh = await res.json();
+        if (mySeq !== requestSeq) return;
+        if (fresh && fresh.schemaVersion === 1) {
+          updateGlobalReleaseBindings(fresh);
+          applySnapshot(fresh, isManual);
+        }
         return;
       }
-      const fresh = await res.json();
+
+      // Structured authoritative invalid_manifest / not_published responses may
+      // arrive with HTTP 503; process them to clear obsolete links and checksums.
+      let errorPayload = null;
+      try {
+        errorPayload = await res.json();
+      } catch {
+        errorPayload = null;
+      }
       if (mySeq !== requestSeq) return;
 
-      if (fresh && fresh.schemaVersion === 1) {
-        updateGlobalReleaseBindings(fresh);
-        applySnapshot(fresh, isManual);
+      if (
+        errorPayload
+        && errorPayload.schemaVersion === 1
+        && (errorPayload.availabilityState === 'invalid_manifest' || errorPayload.availabilityState === 'not_published')
+      ) {
+        updateGlobalReleaseBindings(errorPayload);
+        applySnapshot(errorPayload, true);
+        return;
+      }
+
+      if (isManual) {
+        announce(
+          res.status === 429
+            ? 'Rate limit reached while checking releases. Please retry shortly.'
+            : 'Unable to refresh release metadata right now.'
+        );
       }
     } catch {
       if (isManual && mySeq === requestSeq) {
@@ -572,11 +598,28 @@ export async function initReleases() {
   const mySeq = ++requestSeq;
   try {
     const res = await fetch('/api/releases', { headers: { Accept: 'application/json' } });
-    if (!res.ok || mySeq !== requestSeq) return;
-    const fresh = await res.json();
     if (mySeq !== requestSeq) return;
-    if (fresh && fresh.schemaVersion === 1) {
-      updateGlobalReleaseBindings(fresh);
+    if (res.ok) {
+      const fresh = await res.json();
+      if (mySeq !== requestSeq) return;
+      if (fresh && fresh.schemaVersion === 1) {
+        updateGlobalReleaseBindings(fresh);
+      }
+      return;
+    }
+    let errorPayload = null;
+    try {
+      errorPayload = await res.json();
+    } catch {
+      errorPayload = null;
+    }
+    if (mySeq !== requestSeq) return;
+    if (
+      errorPayload
+      && errorPayload.schemaVersion === 1
+      && (errorPayload.availabilityState === 'invalid_manifest' || errorPayload.availabilityState === 'not_published')
+    ) {
+      updateGlobalReleaseBindings(errorPayload);
     }
   } catch {
     // Offline or local static preview without Netlify Functions: retain build-time snapshot

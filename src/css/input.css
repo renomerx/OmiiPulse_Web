@@ -544,5 +544,55 @@
   }
 
   @keyframes float { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-.65rem) } }
+
+  /* Release Center, Device-Aware UX, Checksum, History & Sharing */
+  [hidden] { display: none !important; }
+
+  .badge-amber { color: #fde68a; border-color: rgba(245, 158, 11, .35); background: rgba(245, 158, 11, .14); }
+
+  .device-ux-grid { display: grid; gap: 1rem; }
+  .device-banner { padding: 1.25rem 1.4rem; border: 1px solid rgba(185,173,255,.22); border-radius: 1.35rem; background: radial-gradient(circle at 0% 0%, rgba(105,56,239,.22), transparent 50%), #0c1730; color: #fff; }
+  .device-banner[data-device="android"] { border-color: rgba(34,211,214,.4); background: radial-gradient(circle at 0% 0%, rgba(6,182,187,.2), transparent 50%), #0c1730; }
+  .device-banner[data-device="ios"] { border-color: rgba(245,158,11,.4); }
+  .device-banner-icon { width: 2.6rem; height: 2.6rem; display: grid; place-items: center; flex: 0 0 auto; border-radius: .85rem; color: #22d3d6; background: rgba(34,211,214,.14); }
+
+  .qr-transfer-card { display: flex; align-items: center; gap: 1rem; padding: 1rem 1.25rem; border: 1px solid rgba(185,173,255,.25); border-radius: 1.35rem; background: #07111f; }
+  .qr-frame { flex: 0 0 auto; padding: .4rem; border-radius: .75rem; background: #fff; }
+  .qr-svg { display: block; width: 6.5rem; height: 6.5rem; }
+
+  .channel-tabs { display: inline-flex; flex-wrap: wrap; gap: .45rem; padding: .35rem; border: 1px solid rgba(255,255,255,.12); border-radius: .95rem; background: rgba(255,255,255,.04); }
+  .channel-tab { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.45rem; padding: .45rem .85rem; border: 0; border-radius: .7rem; color: #b3bfd0; background: transparent; font-size: .82rem; font-weight: 700; cursor: pointer; transition: background .2s ease, color .2s ease; }
+  .channel-tab:hover { color: #fff; background: rgba(255,255,255,.08); }
+  .channel-tab.is-active { color: #fff; background: linear-gradient(135deg, #6938ef, #7c5cff); box-shadow: 0 4px 16px rgba(105,56,239,.35); }
+  .channel-pill { padding: .15rem .45rem; border-radius: 999px; font-size: .65rem; font-weight: 750; color: #98a2b3; background: rgba(255,255,255,.08); }
+  .channel-pill.is-live { color: #22d3d6; background: rgba(34,211,214,.15); }
+
+  .release-actions-row { display: flex; flex-wrap: wrap; gap: .75rem; }
+
+  .checksum-box { border: 1px solid rgba(255,255,255,.12); border-radius: 1rem; background: rgba(255,255,255,.03); overflow: hidden; }
+  .checksum-summary { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .9rem 1.1rem; color: #e9e6ff; font-size: .84rem; font-weight: 700; cursor: pointer; list-style: none; }
+  .checksum-summary span:first-child { display: inline-flex; align-items: center; gap: .5rem; }
+  .checksum-body { padding: 0 1.1rem 1.1rem; border-top: 1px solid rgba(255,255,255,.08); }
+  .checksum-code { display: block; margin-top: .85rem; padding: .75rem; border-radius: .65rem; color: #22d3d6; background: rgba(0,0,0,.35); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .75rem; word-break: break-all; }
+
+  .whats-new-box { padding: 1.25rem; border: 1px solid rgba(255,255,255,.1); border-radius: 1.15rem; background: rgba(255,255,255,.035); }
+  .release-notes-para { margin: .35rem 0 0; color: #d0d5dd; font-size: .88rem; line-height: 1.65; }
+  .release-notes-list { margin: .5rem 0 0; padding-left: 1.2rem; color: #d0d5dd; font-size: .88rem; line-height: 1.65; }
+
+  .share-release-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; padding-top: 1rem; border-top: 1px solid rgba(255,255,255,.1); }
+
+  .release-unavailable-box { margin-top: 1.5rem; padding: 1.5rem; border: 1px dashed rgba(255,255,255,.22); border-radius: 1.25rem; background: rgba(255,255,255,.03); }
+
+  .history-updater-grid { display: grid; gap: 1.5rem; align-items: start; }
+  .history-list { display: grid; gap: .85rem; }
+  .history-item { padding: 1.1rem 1.25rem; border: 1px solid rgba(185,173,255,.22); border-radius: 1.15rem; background: #0b1426; color: #fff; }
+  .history-item-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: .75rem; }
+  .history-item-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .85rem; margin-top: .9rem; }
+  .updater-panel { padding: 1.5rem; border: 1px solid rgba(34,211,214,.28); border-radius: 1.4rem; background: radial-gradient(circle at 90% 0%, rgba(34,211,214,.15), transparent 50%), #07111f; color: #fff; }
+
+  @media (min-width: 54rem) {
+    .device-ux-grid { grid-template-columns: 1.35fr .65fr; align-items: stretch; }
+    .history-updater-grid { grid-template-columns: 1.3fr .7fr; }
+  }
 }
 

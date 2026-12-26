@@ -20,22 +20,23 @@ export const site = {
   gstin: '',
   udyam: '',
   effectiveDate: '25 July 2026',
-  lastUpdated: '25 July 2026',
+  lastUpdated: '9 December 2026',
+  ogVersion: '2',
   description: 'A focused digital learning platform for NEET preparation with topic-wise practice, PYQs, progress analytics, gamified goals and cloud synchronization.',
-  productStatus: 'Official Android APK Release Available',
+  productStatus: 'Official Android App Distribution via Verified GitHub Releases',
   paymentsStatus: 'OmiiPulse Pro Annual is a fixed-term 365-day plan priced at ₹99 during early access. It does not auto-renew. Eligible payments are processed through Cashfree Payments.',
 };
 
-export const apkConfig = {
-  version: 'v1.1.2',
-  releaseName: 'OmiiPulse Android v1.1.2',
-  fileName: 'OmiiPulse_v1.1.2.apk',
-  downloadUrl: 'https://drive.google.com/file/d/1YlKTKLWBTFH-D0iIe9kh66xvH9UV6nAm/view?usp=drive_link',
-  fileId: '1YlKTKLWBTFH-D0iIe9kh66xvH9UV6nAm',
+export const distributionConfig = {
   platform: 'Android',
-  releaseChannel: 'Official Web Release (Stable)',
-  releaseDate: 'August 2026',
-  minAndroidVersion: '7.0 (Nougat) or higher',
+  compatibilityNote: 'Android devices supporting APK installation',
+  repositoryOwner: 'renomerx',
+  repositoryName: 'omiipulse-releases',
+  repositoryUrl: 'https://github.com/renomerx/omiipulse-releases',
+  releasesPageUrl: 'https://github.com/renomerx/omiipulse-releases/releases',
+  stableManifestUrl: 'https://raw.githubusercontent.com/renomerx/omiipulse-releases/main/manifests/stable.json',
+  betaManifestUrl: 'https://raw.githubusercontent.com/renomerx/omiipulse-releases/main/manifests/beta.json',
+  canonicalDownloadUrl: 'https://omiipulse.netlify.app/download/',
 };
 
 export const primaryNav = [
@@ -75,4 +76,3 @@ export const legalLinks = [
   { label: 'Cancellation policy', href: '/cancellation-policy/' },
   { label: 'Cookies policy', href: '/cookies-policy/' },
 ];
-

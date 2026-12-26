@@ -35,6 +35,9 @@ for (const file of htmlFiles) {
     ['description', /<meta name="description" content="[^"]+">/],
     ['canonical', /<link rel="canonical" href="https:\/\/omiipulse\.netlify\.app\//],
     ['viewport', /<meta name="viewport"/],
+    ['og:image', /<meta property="og:image" content="https:\/\/omiipulse\.netlify\.app\/assets\/images\/og-[^"]+\.png\?v=\d+">/],
+    ['og:image:alt', /<meta property="og:image:alt" content="[^"]+">/],
+    ['twitter:card', /<meta name="twitter:card" content="summary_large_image">/],
     ['main landmark', /<main id="main-content">/],
     ['footer', /<footer class="site-footer/]
   ]) if (!pattern.test(html)) errors.push(`${rel}: missing ${name}`);
@@ -44,6 +47,21 @@ for (const file of htmlFiles) {
   if (/style="/.test(html)) errors.push(`${rel}: inline style conflicts with CSP`);
   if (/TODO|Lorem ipsum|\[COMPANY|\[ADDRESS|\{\{[^}]+\}\}/i.test(html)) errors.push(`${rel}: unresolved placeholder token`);
   if (/Razorpay|₹9\s*\/\s*mo|testimonial-placeholder|Reserved for verified learner feedback/i.test(html)) errors.push(`${rel}: stale or conflicting commercial/testimonial copy`);
+  if (/1\.1\.2|OmiiPulse_v1\.1\.2|drive\.google\.com|1YlKTKLWBTFH/i.test(html)) errors.push(`${rel}: obsolete hardcoded v1.1.2 or Google Drive reference`);
+
+  const ldMatch = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+  if (!ldMatch) {
+    errors.push(`${rel}: missing JSON-LD structured data`);
+  } else {
+    try {
+      const parsed = JSON.parse(ldMatch[1]);
+      if (!Array.isArray(parsed['@graph']) || parsed['@graph'].length < 3) {
+        errors.push(`${rel}: JSON-LD @graph incomplete`);
+      }
+    } catch {
+      errors.push(`${rel}: invalid JSON-LD JSON`);
+    }
+  }
 
   const hrefs = [...html.matchAll(/href="([^"]+)"/g)].map((match) => match[1]);
   for (const href of hrefs) {
@@ -61,7 +79,17 @@ for (const file of htmlFiles) {
 const cssFile = path.join(publicDir,'assets','css','site.css');
 const cssSize = (await stat(cssFile)).size;
 if (cssSize > 150_000) warnings.push(`CSS is ${(cssSize/1024).toFixed(1)} KB; consider further reduction.`);
-for (const required of ['robots.txt','sitemap.xml','site.webmanifest','favicon.svg','assets/images/og-cover.png','assets/fonts/inter-latin-wght-normal.woff2']) {
+for (const required of [
+  'robots.txt',
+  'sitemap.xml',
+  'site.webmanifest',
+  'favicon.svg',
+  'assets/images/og-cover.png',
+  'assets/images/og-download.png',
+  'assets/images/og-pricing.png',
+  'assets/images/og-features.png',
+  'assets/fonts/inter-latin-wght-normal.woff2',
+]) {
   try { await stat(path.join(publicDir,required)); } catch { errors.push(`Missing output asset: ${required}`); }
 }
 
@@ -72,5 +100,5 @@ if (errors.length) {
   errors.forEach((error) => console.error(`ERROR: ${error}`));
   process.exitCode = 1;
 } else {
-  console.log('All structural, route, link, placeholder and metadata checks passed.');
+  console.log('All structural, route, link, placeholder, release-hygiene and metadata checks passed.');
 }

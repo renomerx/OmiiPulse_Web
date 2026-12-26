@@ -74,18 +74,28 @@ Open `http://localhost:4173` and review mobile, tablet and desktop layouts. Test
 - [ ] Update `baseUrl` in `src/content/site.mjs` if the domain changes
 - [ ] Rebuild after updating the domain
 
-## 6. Search and launch verification
+## 6. Search, Social Preview & Automated Release Sync
 
-- [ ] Visit `/robots.txt`
-- [ ] Visit `/sitemap.xml`
-- [ ] Verify canonical URLs and social-sharing image
-- [ ] Add the production domain to Google Search Console
-- [ ] Submit `/sitemap.xml`
-- [ ] Check page titles and descriptions in production
-- [ ] Run Lighthouse on Home, Pricing, Contact and Privacy Policy
-- [ ] Test keyboard navigation and 200% browser zoom
+- [ ] Visit `/robots.txt` and `/sitemap.xml` to verify production URLs and `lastmod` dates
+- [ ] Verify `/api/releases` returns HTTP 200 JSON from `renomerx/omiipulse-releases`
+- [ ] Validate Open Graph & Twitter Cards (`?v=2` image URLs) using Meta Sharing Debugger, X Card Validator, and Telegram `@WebpageBot`
+- [ ] **Google Search Console:**
+  - Verify domain/URL-prefix property for `https://omiipulse.netlify.app`
+  - Submit `https://omiipulse.netlify.app/sitemap.xml`
+  - Request indexing for `/`, `/download/`, `/features/`, and `/pricing/` via URL Inspection
+  - Confirm `/thank-you/` and `/404.html` remain `noindex`
+- [ ] **Bing Webmaster Tools:**
+  - Verify site (or import from Google Search Console)
+  - Submit `https://omiipulse.netlify.app/sitemap.xml`
+- [ ] **Automated Release Refresh (Requires Repo Secret):**
+  - Create a Netlify Build Hook in Netlify Site Settings -> Build & deploy -> Build hooks
+  - Add it as `NETLIFY_BUILD_HOOK` in this repository's GitHub Actions secrets so `.github/workflows/sync-releases.yml` can trigger static rebuilds automatically
+  - Optionally trigger `repository_dispatch` (`event_type: release-manifest-activated`) from `renomerx/omiipulse-releases` after activating a new manifest
+- [ ] **Richer Changelogs Convention:**
+  - In `renomerx/omiipulse-releases`, keep `docs/release-notes/v<version>.md` populated when publishing new releases so `releaseNotes` in `stable.json`/`beta.json` renders structured headings and bullet points automatically in the Download Center
+- [ ] Run Lighthouse on Home, Download, Pricing, Contact and Privacy Policy
+- [ ] Test keyboard navigation, light/dark themes, `prefers-reduced-motion`, and 200% browser zoom
 - [ ] Test on a real Android phone and at least one desktop browser
-- [ ] Confirm the site never implies that checkout or app downloads are live before launch
 
 ## 7. Cashfree onboarding readiness
 

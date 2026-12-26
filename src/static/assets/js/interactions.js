@@ -30,6 +30,29 @@ export function initReveal() {
   elements.forEach((element) => observer.observe(element));
 }
 
+export function initParallax() {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const targets = document.querySelectorAll('[data-parallax]');
+  if (!targets.length) return;
+
+  let ticking = false;
+  const update = () => {
+    ticking = false;
+    const y = Math.min(window.scrollY, 600);
+    targets.forEach((el) => {
+      const speed = Number(el.getAttribute('data-parallax') || '0.06');
+      el.style.transform = `translate3d(0, ${(y * speed).toFixed(1)}px, 0)`;
+    });
+  };
+
+  window.addEventListener('scroll', () => {
+    if (!ticking) {
+      ticking = true;
+      window.requestAnimationFrame(update);
+    }
+  }, { passive: true });
+}
+
 export function initScrollTop() {
   const button = document.querySelector('[data-scroll-top]');
   if (!button) return;

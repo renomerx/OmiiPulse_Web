@@ -1,9 +1,12 @@
-import { cp, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { site, apkConfig, primaryNav, companyLinks, productLinks, trustLinks, legalLinks } from '../src/content/site.mjs';
+import { site, distributionConfig, primaryNav, companyLinks, productLinks, trustLinks, legalLinks } from '../src/content/site.mjs';
 import { pages, commonFaqs } from '../src/content/pages.mjs';
 import { legalPages } from '../src/content/legal.mjs';
+import { loadBuildReleaseSnapshot } from '../src/lib/release-build-loader.mjs';
+import { parseReleaseNotesBlocks } from '../src/lib/release-service.mjs';
+import { generateQrSvg } from '../src/lib/qr-svg.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'public');
@@ -17,7 +20,21 @@ const escapeHtml = (value = '') => String(value)
   .replaceAll('"', '&quot;')
   .replaceAll("'", '&#039;');
 
+const safeJsonForScript = (obj) => JSON.stringify(obj).replaceAll('<', '\\u003c');
+
 const icon = (name, className = 'icon') => `<svg class="${className}" aria-hidden="true"><use href="/assets/icons/sprite.svg#${name}"></use></svg>`;
+
+function renderReleaseNotesHtml(notes) {
+  const blocks = parseReleaseNotesBlocks(notes);
+  if (!blocks.length) {
+    return '<p class="release-notes-para">No detailed changelog was provided for this build.</p>';
+  }
+  return blocks.map((b) => {
+    if (b.type === 'heading') return `<h4 class="text-sm font-bold text-white mt-3 mb-1">${escapeHtml(b.text)}</h4>`;
+    if (b.type === 'list') return `<ul class="release-notes-list">${b.items.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`;
+    return `<p class="release-notes-para">${escapeHtml(b.text)}</p>`;
+  }).join('');
+}
 
 function phoneMock() {
   return `<div class="app-frame">
@@ -66,11 +83,17 @@ function featureCard(iconName, title, description) {
   return `<article class="card reveal"><div class="card-icon">${icon(iconName, 'icon icon-lg')}</div><h3>${title}</h3><p>${description}</p></article>`;
 }
 
-function featureVisual(iconName, title) {
-  return `<div class="mock-window"><div class="mock-head"><i></i><i></i><i></i><span class="ml-auto badge badge-cyan">${apkConfig.version} Feature</span></div><div class="mock-body"><div class="flex items-center gap-3 mb-5"><span class="card-icon !mb-0">${icon(iconName,'icon icon-lg')}</span><div><span class="tiny-label">OmiiPulse Android</span><strong class="block mt-1">${title}</strong></div></div><div class="mock-row purple w-4/5"></div><div class="mock-row w-full"></div><div class="mock-row w-2/3"></div><div class="grid-2 mt-6"><div class="rounded-xl bg-brand-50 min-h-24 p-4"><span class="tiny-label">Next action</span><div class="mock-row purple mt-4"></div></div><div class="rounded-xl bg-ink-50 min-h-24 p-4"><span class="tiny-label">Progress cue</span><div class="mock-row mt-4"></div></div></div></div></div>`;
+function featureVisual(iconName, title, release) {
+  const versionLabel = release ? `${release.versionTag} ${release.isPrerelease ? 'Beta' : 'Release'}` : 'Android App';
+  return `<div class="mock-window"><div class="mock-head"><i></i><i></i><i></i><span class="ml-auto badge badge-cyan" data-release-field="badgeText">${escapeHtml(versionLabel)}</span></div><div class="mock-body"><div class="flex items-center gap-3 mb-5"><span class="card-icon !mb-0">${icon(iconName,'icon icon-lg')}</span><div><span class="tiny-label">OmiiPulse Android</span><strong class="block mt-1">${title}</strong></div></div><div class="mock-row purple w-4/5"></div><div class="mock-row w-full"></div><div class="mock-row w-2/3"></div><div class="grid-2 mt-6"><div class="rounded-xl bg-brand-50 min-h-24 p-4"><span class="tiny-label">Next action</span><div class="mock-row purple mt-4"></div></div><div class="rounded-xl bg-ink-50 min-h-24 p-4"><span class="tiny-label">Progress cue</span><div class="mock-row mt-4"></div></div></div></div></div>`;
 }
 
-function interactiveShowcase() {
+function interactiveShowcase(release) {
+  const downloadUrl = release ? release.apkUrl : '/download/';
+  const versionTag = release ? release.versionTag : '';
+  const releaseTitle = release ? `OmiiPulse Android ${release.versionTag}` : 'OmiiPulse Android';
+  const ctaText = release ? `Download APK (${release.versionTag})` : 'View Release Center';
+
   const tabs = [
     { id: 'practice', label: 'Topic Practice', title: 'Custom Topic Setup', desc: 'Choose a subject, chapter, topic, and session size to build a focused practice set.', src: '/assets/images/product/practice-topics.webp', alt: 'OmiiPulse topic-wise practice setup screen' },
     { id: 'session', label: 'Question Session', title: 'Distraction-Free Timer', desc: 'Stay in the zone with timer, question navigation, options, and instant bookmarks within reach.', src: '/assets/images/product/question-session.webp', alt: 'OmiiPulse timed question session screen' },
@@ -82,7 +105,7 @@ function interactiveShowcase() {
   return `<div class="interactive-showcase reveal" data-interactive-showcase>
     <div class="showcase-tabs-bar" role="tablist" aria-label="OmiiPulse Product Showcase">
       ${tabs.map((tab, idx) => `
-        <button class="showcase-tab ${idx === 0 ? 'is-active' : ''}" role="tab" aria-selected="${idx === 0 ? 'true' : 'false'}" aria-controls="showcase-panel-${tab.id}" id="showcase-tab-${tab.id}" data-showcase-tab="${tab.id}">
+        <button class="showcase-tab ${idx === 0 ? 'is-active' : ''}" role="tab" tabindex="${idx === 0 ? '0' : '-1'}" aria-selected="${idx === 0 ? 'true' : 'false'}" aria-controls="showcase-panel-${tab.id}" id="showcase-tab-${tab.id}" data-showcase-tab="${tab.id}">
           <span>${tab.label}</span>
         </button>
       `).join('')}
@@ -93,15 +116,15 @@ function interactiveShowcase() {
         <div class="showcase-panel ${idx === 0 ? 'is-active' : ''}" id="showcase-panel-${tab.id}" role="tabpanel" aria-labelledby="showcase-tab-${tab.id}" data-showcase-panel="${tab.id}">
           <div class="showcase-content-grid">
             <div class="showcase-text">
-              <span class="badge badge-cyan mb-4">${apkConfig.releaseName}</span>
+              <span class="badge badge-cyan mb-4" data-release-field="badgeText">${escapeHtml(versionTag ? `${versionTag} ${release?.isPrerelease ? 'Beta' : 'Stable'}` : releaseTitle)}</span>
               <h3 class="title-md text-white mt-2">${tab.title}</h3>
               <p class="lede mt-3 text-ink-300">${tab.desc}</p>
-              <div class="flex items-center gap-4 mt-6">
-                <a class="btn btn-primary btn-sm" href="${apkConfig.downloadUrl}" target="_blank" rel="noopener noreferrer">
-                  Download APK (${apkConfig.version}) ${icon('download')}
+              <div class="flex flex-wrap items-center gap-4 mt-6">
+                <a class="btn btn-primary btn-sm" href="${escapeHtml(downloadUrl)}" data-release-href="primary" ${downloadUrl.startsWith('http') ? 'target="_blank" rel="noopener noreferrer"' : ''}>
+                  <span data-release-field="ctaLabel">${escapeHtml(ctaText)}</span> ${icon('download')}
                 </a>
                 <a class="btn btn-secondary btn-sm" href="/download/">
-                  Installation Guide ${icon('arrow-right')}
+                  Release Center &amp; Guide ${icon('arrow-right')}
                 </a>
               </div>
             </div>
@@ -117,13 +140,14 @@ function interactiveShowcase() {
   </div>`;
 }
 
-function carousel() {
+function carousel(release) {
+  const versionTag = release ? release.versionTag : 'Android';
   const slides = [
     ['Build a focused practice set.','Choose a chapter, filter by topic and set the question count before starting a session.','/assets/images/product/practice-topics.webp','OmiiPulse topic-wise practice setup screen'],
     ['Stay inside the question.','A distraction-free session keeps the timer, navigation, bookmark controls and answer choices within reach.','/assets/images/product/question-session.webp','OmiiPulse timed question session'],
     ['Turn completion into feedback.','Review score, accuracy, correct and incorrect responses, grade and performance breakdown after a test.','/assets/images/product/test-results.webp','OmiiPulse test result and performance breakdown']
   ];
-  return `<div class="carousel reveal" data-carousel aria-roledescription="carousel" aria-label="Product screen 1 of 3"><div class="carousel-viewport"><div class="carousel-track" data-carousel-track data-index="0">${slides.map(([title,text,src,alt],index)=>`<article class="carousel-slide" data-carousel-slide aria-hidden="${index !== 0}"><div class="preview-card"><div class="preview-copy"><span class="badge badge-cyan">${apkConfig.version} • Screen ${index+1}</span><h3 class="mt-5">${title}</h3><p>${text}</p></div><div class="device-showcase"><div class="device-frame"><img src="${src}" width="606" height="1280" loading="lazy" alt="${alt}"></div></div></div></article>`).join('')}</div></div><div class="carousel-controls"><button class="carousel-btn" type="button" data-carousel-prev aria-label="Previous screenshot">${icon('arrow-left')}</button>${slides.map((_,i)=>`<button class="carousel-dot${i===0?' is-active':''}" type="button" data-carousel-dot aria-label="Show screenshot ${i+1}" aria-current="${i===0?'true':'false'}"></button>`).join('')}<button class="carousel-btn" type="button" data-carousel-next aria-label="Next screenshot">${icon('arrow-right')}</button></div></div>`;
+  return `<div class="carousel reveal" data-carousel aria-roledescription="carousel" aria-label="Product screen 1 of 3"><div class="carousel-viewport"><div class="carousel-track" data-carousel-track data-index="0">${slides.map(([title,text,src,alt],index)=>`<article class="carousel-slide" data-carousel-slide aria-hidden="${index !== 0}"><div class="preview-card"><div class="preview-copy"><span class="badge badge-cyan">${escapeHtml(versionTag)} • Screen ${index+1}</span><h3 class="mt-5">${title}</h3><p>${text}</p></div><div class="device-showcase"><div class="device-frame"><img src="${src}" width="606" height="1280" loading="lazy" alt="${alt}"></div></div></div></article>`).join('')}</div></div><div class="carousel-controls"><button class="carousel-btn" type="button" data-carousel-prev aria-label="Previous screenshot">${icon('arrow-left')}</button>${slides.map((_,i)=>`<button class="carousel-dot${i===0?' is-active':''}" type="button" data-carousel-dot aria-label="Show screenshot ${i+1}" aria-current="${i===0?'true':'false'}"></button>`).join('')}<button class="carousel-btn" type="button" data-carousel-next aria-label="Next screenshot">${icon('arrow-right')}</button></div></div>`;
 }
 
 function productPhone(src, alt) {
@@ -142,10 +166,11 @@ function screenshotGallery() {
   return `<div class="screenshot-grid">${shots.map(([src,title,text])=>`<figure class="screenshot-card reveal"><div class="screenshot-frame"><img src="${src}" width="720" height="1520" loading="lazy" alt="OmiiPulse screen: ${title}"></div><figcaption><strong>${title}</strong><span>${text}</span></figcaption></figure>`).join('')}</div>`;
 }
 
-function roadmap(full = false) {
+function roadmap(full = false, release = null) {
+  const verNote = release ? `${release.versionTag} (${release.channelLabel})` : 'verified APK releases';
   const items = [
-    ['Now','Official APK Release','Topic-wise practice, PYQs, test results, goals, XP, leaderboards, saved questions, analytics and cloud accounts via Android APK v1.1.2.','current'],
-    ['Next','Platform Polish & Content','Content expansion, performance tuning, support operations and broader distribution channels.','future'],
+    ['Now','Verified APK & In-App Updater',`Topic-wise practice, PYQs, test results, goals, XP, leaderboards, saved questions, cloud sync and automated updates via ${verNote}.`,'current'],
+    ['Next','Stable Channel & Polish','Stable channel graduation, content expansion, performance tuning, support operations and broader distribution.', 'future'],
     ['Later','Intelligent Study Tools','AI-assisted study features after accuracy, safety, disclosure and learner-value review.','future'],
     ['Future','Platform Growth','Deeper community features, institutional partners, new exam categories and cross-platform clients.','future']
   ];
@@ -153,54 +178,233 @@ function roadmap(full = false) {
   return `<div class="roadmap reveal" aria-label="OmiiPulse roadmap">${visible.map(([label,title,text,status])=>`<article class="roadmap-item"><div class="roadmap-marker ${status === 'future' ? 'future' : ''}">${status === 'current' ? icon('check') : label.slice(0,1)}</div><div class="roadmap-content"><span class="badge ${status==='current'?'badge-cyan':''}">${label}</span><h3 class="mt-3">${title}</h3><p>${text}</p></div></article>`).join('')}</div>`;
 }
 
-function downloadCard() {
-  return `<div class="download-release-card reveal" aria-label="OmiiPulse Official Software Release Presentation">
+function downloadSummaryCard(release) {
+  const isAvailable = Boolean(release);
+  const badgeText = isAvailable ? `${release.versionTag} ${release.isPrerelease ? 'Beta' : 'Stable'}` : 'Release Status';
+  const titleText = isAvailable ? `OmiiPulse Android ${release.versionTag}` : 'OmiiPulse Android Release';
+  const fileName = isAvailable ? release.fileName : 'Check Release Center';
+  const versionText = isAvailable ? `${release.versionTag} (Build ${release.versionCode})` : 'Checking…';
+  const sizeText = isAvailable ? `${release.formattedSize} • ${release.formattedDate}` : 'Direct Verified APK';
+  const downloadUrl = isAvailable ? release.apkUrl : '/download/';
+  const ctaText = isAvailable ? `Download APK (${release.versionTag})` : 'Open Release Center';
+
+  return `<div class="download-release-card reveal" aria-label="OmiiPulse Official Software Release Summary">
     <div class="release-card-header">
       <div class="flex items-center gap-3">
-        <span class="release-platform-badge">${icon('download')} Android</span>
-        <span class="badge badge-cyan">${apkConfig.version} Stable</span>
+        <span class="release-platform-badge">${icon('download')} Android APK</span>
+        <span class="badge badge-cyan" data-release-field="badgeText">${escapeHtml(badgeText)}</span>
       </div>
-      <span class="release-tag font-bold text-xs text-brand-300">Official Web Distribution</span>
+      <span class="release-tag font-bold text-xs text-brand-300" data-release-field="channelLabel">${escapeHtml(isAvailable ? release.channelLabel : 'GitHub Releases')}</span>
     </div>
 
     <div class="release-card-body">
       <div class="release-main-info">
-        <h2 class="text-2xl font-black text-white">${apkConfig.releaseName}</h2>
-        <p class="text-sm text-ink-300 mt-2">Official release file for Android devices. Includes complete topic-wise practice, PYQ library, mistake vault, daily goals, XP, and cloud sync.</p>
+        <h2 class="text-2xl font-black text-white">${escapeHtml(titleText)}</h2>
+        <p class="text-sm text-ink-300 mt-2">Verified release synchronized with our in-app updater manifest. Includes topic-wise practice, PYQ library, mistake vault, daily goals, XP, and cloud sync.</p>
       </div>
 
       <div class="release-meta-grid">
-        <div class="meta-item"><span class="meta-label">File Name</span><strong class="meta-val">${apkConfig.fileName}</strong></div>
-        <div class="meta-item"><span class="meta-label">Version</span><strong class="meta-val">${apkConfig.version}</strong></div>
-        <div class="meta-item"><span class="meta-label">Platform</span><strong class="meta-val">${apkConfig.platform} (${apkConfig.minAndroidVersion})</strong></div>
-        <div class="meta-item"><span class="meta-label">Source</span><strong class="meta-val">Official Google Drive Host</strong></div>
+        <div class="meta-item"><span class="meta-label">File Name</span><strong class="meta-val" data-release-field="fileName">${escapeHtml(fileName)}</strong></div>
+        <div class="meta-item"><span class="meta-label">Version &amp; Build</span><strong class="meta-val" data-release-field="versionTag">${escapeHtml(versionText)}</strong></div>
+        <div class="meta-item"><span class="meta-label">Size &amp; Date</span><strong class="meta-val" data-release-field="formattedSize">${escapeHtml(sizeText)}</strong></div>
+        <div class="meta-item"><span class="meta-label">Verified Host</span><strong class="meta-val">GitHub Releases (renomerx)</strong></div>
       </div>
 
-      <div class="release-action-block">
-        <a class="btn btn-primary btn-lg w-full text-center justify-center py-4" href="${apkConfig.downloadUrl}" target="_blank" rel="noopener noreferrer">
+      <div class="release-action-block flex flex-wrap gap-3">
+        <a class="btn btn-primary btn-lg flex-1 text-center justify-center py-4" href="${escapeHtml(downloadUrl)}" data-release-href="primary" ${downloadUrl.startsWith('http') ? 'target="_blank" rel="noopener noreferrer"' : ''}>
           ${icon('download', 'icon icon-lg')}
-          <span>Download APK (${apkConfig.version})</span>
+          <span data-release-field="ctaLabel">${escapeHtml(ctaText)}</span>
         </a>
-        <p class="release-note mt-3 text-xs text-center text-ink-400">
-          Direct secure link to Google Drive storage: <code class="text-cyan-400 font-mono text-[11px]">${apkConfig.downloadUrl}</code>
-        </p>
+        <a class="btn btn-secondary btn-lg justify-center py-4" href="/download/">
+          SHA-256, Notes &amp; Install Guide ${icon('arrow-right')}
+        </a>
       </div>
     </div>
   </div>`;
 }
 
-function installGuide() {
+function deviceBanner() {
+  const qrSvg = generateQrSvg(distributionConfig.canonicalDownloadUrl);
+  return `<div class="device-ux-grid mb-8">
+    <div class="device-banner reveal" data-device-banner data-device="unknown">
+      <div class="flex items-start gap-4">
+        <span class="device-banner-icon">${icon('download', 'icon icon-lg')}</span>
+        <div>
+          <h3 class="text-base font-bold text-white m-0" data-device-title>OmiiPulse for Android Devices</h3>
+          <p class="text-sm text-ink-300 mt-1 mb-0" data-device-desc>Select a release channel below to download the verified APK directly to your Android phone. Android APK files cannot be installed natively on iOS, Windows, macOS, or Linux.</p>
+        </div>
+      </div>
+    </div>
+    <div class="qr-transfer-card reveal" data-qr-transfer hidden>
+      <div class="qr-frame">${qrSvg}</div>
+      <div class="qr-copy">
+        <span class="tiny-label text-cyan-400">Transfer to Android</span>
+        <strong class="block text-sm text-white mt-1">Scan to open on phone</strong>
+        <p class="text-xs text-ink-300 mt-1 mb-0">Opens <code>omiipulse.netlify.app/download/</code> directly on your Android device.</p>
+      </div>
+    </div>
+  </div>`;
+}
+
+function releaseCenter(snapshot) {
+  const primary = snapshot?.primary;
+  const activeChannel = snapshot?.primaryChannel || 'beta';
+  const stableActive = Boolean(snapshot?.channels?.stable?.release);
+  const betaActive = Boolean(snapshot?.channels?.beta?.release);
+  const rel = primary;
+  const shareUrl = distributionConfig.canonicalDownloadUrl;
+  const shareTitle = 'Download OmiiPulse Android App';
+  const shareText = rel
+    ? `Download OmiiPulse Android ${rel.versionTag} (${rel.channelLabel}) for NEET preparation.`
+    : 'Download the official OmiiPulse Android app for NEET preparation.';
+
+  return `<div class="download-release-card reveal" data-release-center aria-label="OmiiPulse Official Release Center">
+    <div class="sr-only" aria-live="polite" data-release-live></div>
+    <div class="release-card-header">
+      <div class="channel-tabs" role="tablist" aria-label="Release Channels">
+        <button type="button" class="channel-tab ${activeChannel === 'stable' ? 'is-active' : ''}" role="tab" aria-selected="${activeChannel === 'stable'}" data-channel-tab="stable">
+          <span>Stable</span>
+          <span class="channel-pill ${stableActive ? 'is-live' : ''}">${stableActive ? 'Live' : 'Not Published'}</span>
+        </button>
+        <button type="button" class="channel-tab ${activeChannel === 'beta' ? 'is-active' : ''}" role="tab" aria-selected="${activeChannel === 'beta'}" data-channel-tab="beta">
+          <span>Beta / Early Access</span>
+          <span class="channel-pill ${betaActive ? 'is-live' : ''}">${betaActive ? 'Live' : 'Unavailable'}</span>
+        </button>
+      </div>
+      <div class="flex items-center gap-3">
+        <span class="badge badge-cyan" data-center-field="channelBadge">${escapeHtml(rel ? rel.channelLabel : 'Checking')}</span>
+        <button type="button" class="btn btn-secondary btn-sm" data-refresh-releases>Refresh</button>
+      </div>
+    </div>
+
+    <p class="text-xs text-cyan-400 font-semibold mt-4 mb-0" data-channel-status-banner>
+      ${rel?.channel === 'beta'
+        ? 'Beta / Early Access channel active — features may evolve before Stable.'
+        : (rel ? 'Official Stable channel active — recommended for all learners.' : 'Checking official channel manifests…')}
+    </p>
+
+    <div class="release-card-body" data-release-card-body ${rel ? '' : 'hidden'}>
+      <div class="release-main-info">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 class="text-2xl font-black text-white m-0" data-center-field="releaseTitle">${escapeHtml(rel ? `OmiiPulse Android ${rel.versionTag}` : 'OmiiPulse Android')}</h2>
+          <span class="text-xs font-mono text-ink-300" data-center-field="versionCode">${rel ? `Build ${rel.versionCode}` : ''}</span>
+        </div>
+        <p class="text-sm text-ink-300 mt-2">Verified release package from <code>github.com/renomerx/omiipulse-releases</code>. No GitHub login or third-party wrapper required.</p>
+      </div>
+
+      <div class="release-meta-grid">
+        <div class="meta-item"><span class="meta-label">Version</span><strong class="meta-val" data-center-field="version">${escapeHtml(rel?.versionTag || '—')}</strong></div>
+        <div class="meta-item"><span class="meta-label">APK Filename</span><strong class="meta-val" data-center-field="fileName">${escapeHtml(rel?.fileName || '—')}</strong></div>
+        <div class="meta-item"><span class="meta-label">File Size</span><strong class="meta-val" data-center-field="size">${escapeHtml(rel?.formattedSize || '—')}</strong></div>
+        <div class="meta-item"><span class="meta-label">Published</span><strong class="meta-val" data-center-field="publishedAt">${escapeHtml(rel?.formattedDate || '—')}</strong></div>
+      </div>
+
+      <div class="release-actions-row">
+        <a class="btn btn-primary btn-lg flex-1 justify-center py-4" href="${escapeHtml(rel?.apkUrl || '/download/')}" data-center-download target="_blank" rel="noopener noreferrer">
+          ${icon('download', 'icon icon-lg')}
+          <span data-center-field="downloadBtnText">${escapeHtml(rel ? `Download ${rel.channel === 'beta' ? 'Beta ' : ''}APK (${rel.versionTag})` : 'Download APK')}</span>
+        </a>
+        <a class="btn btn-secondary btn-lg justify-center py-4" href="${escapeHtml(rel?.releasePageUrl || distributionConfig.releasesPageUrl)}" data-center-github target="_blank" rel="noopener noreferrer">
+          GitHub Release ${icon('external')}
+        </a>
+      </div>
+
+      <details class="checksum-box">
+        <summary class="checksum-summary">
+          <span>${icon('shield')} Verify SHA-256 Checksum</span>
+          <span class="text-xs text-ink-400">Expand</span>
+        </summary>
+        <div class="checksum-body">
+          <code class="checksum-code" data-center-field="sha256">${escapeHtml(rel?.sha256 || '')}</code>
+          <div class="flex items-center gap-3 mt-3">
+            <button type="button" class="btn btn-secondary btn-sm" data-copy-sha256 data-copy-value="${escapeHtml(rel?.sha256 || '')}" data-copy-status="#sha-copy-status">Copy SHA-256</button>
+            <span id="sha-copy-status" class="text-xs text-cyan-400 font-semibold" aria-live="polite"></span>
+          </div>
+        </div>
+      </details>
+
+      <div class="whats-new-box">
+        <h3 class="text-sm font-bold text-white uppercase tracking-wider m-0">What's New in This Release</h3>
+        <div class="mt-3" data-release-notes>
+          ${renderReleaseNotesHtml(rel?.releaseNotes || '')}
+        </div>
+      </div>
+
+      <div class="share-release-bar" aria-label="Share OmiiPulse download page">
+        <span class="text-xs font-bold text-ink-300">Share Official Download:</span>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" class="btn btn-secondary btn-sm" data-share-native data-share-url="${shareUrl}" data-share-title="${shareTitle}" data-share-text="${escapeHtml(shareText)}">Share / Copy Link</button>
+          <a class="btn btn-secondary btn-sm" href="https://wa.me/?text=${encodeURIComponent(`${shareText} ${shareUrl}`)}" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+          <a class="btn btn-secondary btn-sm" href="https://t.me/share/url?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(shareText)}" target="_blank" rel="noopener noreferrer">Telegram</a>
+          <a class="btn btn-secondary btn-sm" href="https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(shareUrl)}" target="_blank" rel="noopener noreferrer">X</a>
+          <span class="text-xs text-cyan-400 font-semibold" data-share-feedback aria-live="polite"></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="release-unavailable-box" data-release-unavailable ${rel ? 'hidden' : ''}>
+      <h3 class="text-lg font-bold text-white m-0" data-unavailable-title>Channel Not Currently Published</h3>
+      <p class="text-sm text-ink-300 mt-2 mb-0" data-unavailable-desc>Select an active release channel or refresh to check the latest verified manifests.</p>
+    </div>
+  </div>`;
+}
+
+function releaseHistorySection(snapshot) {
+  const history = Array.isArray(snapshot?.history) ? snapshot.history : [];
+  return `<div class="history-updater-grid">
+    <div class="history-panel reveal">
+      <div class="flex items-center justify-between gap-4 mb-4">
+        <h3 class="text-lg font-bold text-ink-900 m-0">Previous &amp; Active Releases</h3>
+        <a class="card-link !mt-0" href="${distributionConfig.releasesPageUrl}" target="_blank" rel="noopener noreferrer">All on GitHub ${icon('external')}</a>
+      </div>
+      <div class="history-list" data-history-list>
+        ${history.length ? history.slice(0, 3).map((item) => `
+          <article class="history-item">
+            <div class="history-item-top">
+              <div>
+                <h4 class="text-base font-bold text-white m-0">${escapeHtml(item.name || item.tag)}</h4>
+                <p class="text-xs text-ink-300 mt-1 m-0">${escapeHtml(item.fileName)} • ${escapeHtml(item.formattedSize)} • ${escapeHtml(item.formattedDate)}</p>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <span class="badge ${item.prerelease ? 'badge-amber' : 'badge-cyan'}">${item.prerelease ? 'Beta / Pre-release' : 'Stable'}</span>
+                ${item.isHistorical ? '<span class="badge badge-dark">Historical Release</span>' : ''}
+              </div>
+            </div>
+            <div class="history-item-actions">
+              <a class="btn btn-secondary btn-sm" href="${escapeHtml(item.apkUrl)}" target="_blank" rel="noopener noreferrer">Download ${escapeHtml(item.tag)}</a>
+              <a class="card-link !mt-0" href="${escapeHtml(item.releasePageUrl)}" target="_blank" rel="noopener noreferrer">View on GitHub</a>
+            </div>
+          </article>
+        `).join('') : '<p class="text-sm text-ink-500">Release history loads automatically from GitHub Releases when online.</p>'}
+      </div>
+      <button type="button" class="btn btn-secondary btn-sm mt-4" data-history-more ${history.length > 3 ? '' : 'hidden'}>Show more releases</button>
+    </div>
+
+    <aside class="updater-panel reveal" aria-label="In-app updater information">
+      <span class="badge badge-cyan">For Returning Users</span>
+      <h3 class="text-lg font-bold text-white mt-4 mb-2">Built-in In-App Updater</h3>
+      <p class="text-sm text-ink-300 leading-relaxed">Already have OmiiPulse installed on Android? You don't need to revisit the website for every release. OmiiPulse checks the exact same verified <code>stable.json</code> and <code>beta.json</code> manifests inside the app and notifies you when a new build is ready.</p>
+      <ul class="list-check text-ink-300 mt-4">
+        <li><span class="check-bullet">${icon('check')}</span><span><strong>Same SHA-256 verification:</strong> Every build is checked before installation.</span></li>
+        <li><span class="check-bullet">${icon('check')}</span><span><strong>Channel-aware:</strong> Stable and Beta channels stay cleanly separated.</span></li>
+      </ul>
+    </aside>
+  </div>`;
+}
+
+function installGuide(release) {
+  const fileName = release ? release.fileName : 'the OmiiPulse APK';
   const steps = [
     {
       num: '01',
       title: 'Download the Official APK',
-      desc: 'Tap the <strong>Download APK</strong> button on this official website. Your browser will download <code>OmiiPulse_v1.1.2.apk</code> directly from our official Google Drive source.',
+      desc: `Tap <strong>Download APK</strong> above. Your browser will download <code>${escapeHtml(fileName)}</code> directly from our verified GitHub Releases host.`,
       icon: 'download'
     },
     {
       num: '02',
       title: 'Open the APK File',
-      desc: 'When the download completes, tap the notification in your status bar or locate <code>OmiiPulse_v1.1.2.apk</code> in your browser Downloads / Files app.',
+      desc: `When the download completes, tap the notification in your status bar or locate <code>${escapeHtml(fileName)}</code> in your browser Downloads / Files app.`,
       icon: 'file'
     },
     {
@@ -218,7 +422,7 @@ function installGuide() {
     {
       num: '05',
       title: 'Open OmiiPulse &amp; Start Preparing',
-      desc: 'Launch OmiiPulse from your app drawer, sign in with your Google account, and start your focused NEET practice immediately!',
+      desc: 'Launch OmiiPulse from your app drawer, sign in with your Google account, and start your focused NEET practice immediately.',
       icon: 'sparkles'
     }
   ];
@@ -227,7 +431,7 @@ function installGuide() {
     <div class="section-head center mb-8">
       <span class="eyebrow">Step-by-step setup</span>
       <h2 class="title-lg text-white">How to Install OmiiPulse on Android</h2>
-      <p class="lede">Follow these 5 simple steps to safely install and start using OmiiPulse on any Android phone.</p>
+      <p class="lede">Follow these 5 simple steps to safely install and start using OmiiPulse on any compatible Android phone.</p>
     </div>
 
     <div class="install-steps-grid">
@@ -249,7 +453,7 @@ function installGuide() {
         <div>
           <strong class="text-white text-base block font-bold">Official Distribution &amp; Security Guidance</strong>
           <p class="text-sm text-ink-300 mt-1">
-            OmiiPulse is currently distributed directly through its official website (<code class="text-cyan-400">omiipulse.netlify.app</code>). Always ensure you download the APK only from our verified Google Drive link. Never download modified or repackaged copies from third-party forums or unknown file-sharing links.
+            OmiiPulse is distributed directly through <code class="text-cyan-400">omiipulse.netlify.app/download/</code> and <code class="text-cyan-400">github.com/renomerx/omiipulse-releases</code>. Never download modified or repackaged APK copies from third-party forums or unknown file-sharing links.
           </p>
         </div>
       </div>
@@ -257,9 +461,11 @@ function installGuide() {
   </div>`;
 }
 
-function pricingCards() {
+function pricingCards(release) {
+  const downloadUrl = release ? release.apkUrl : '/download/';
+  const ctaText = release ? `Download Free APK (${release.versionTag})` : 'Download Free APK';
   return `<div class="pricing-grid">
-    <article class="price-card reveal"><span class="badge badge-cyan">Core Access</span><h3 class="price-name mt-5">OmiiPulse Free</h3><div class="price-value">₹0 <small>• no payment required</small></div><p class="price-description">Ongoing access to core NEET preparation tools while the Free tier remains available under the Terms.</p><ul class="list-check"><li><span class="check-bullet">${icon('check')}</span><span>Daily and topic-wise practice sessions</span></li><li><span class="check-bullet">${icon('check')}</span><span>Core PYQs, basic analytics and progress tracking</span></li><li><span class="check-bullet">${icon('check')}</span><span>Daily goals, XP, levels, leaderboard &amp; cloud sync</span></li></ul><a class="btn btn-secondary" href="${apkConfig.downloadUrl}" target="_blank" rel="noopener noreferrer">Download Free APK (${apkConfig.version})</a></article>
+    <article class="price-card reveal"><span class="badge badge-cyan">Core Access</span><h3 class="price-name mt-5">OmiiPulse Free</h3><div class="price-value">₹0 <small>• no payment required</small></div><p class="price-description">Ongoing access to core NEET preparation tools while the Free tier remains available under the Terms.</p><ul class="list-check"><li><span class="check-bullet">${icon('check')}</span><span>Daily and topic-wise practice sessions</span></li><li><span class="check-bullet">${icon('check')}</span><span>Core PYQs, basic analytics and progress tracking</span></li><li><span class="check-bullet">${icon('check')}</span><span>Daily goals, XP, levels, leaderboard &amp; cloud sync</span></li></ul><a class="btn btn-secondary" href="${escapeHtml(downloadUrl)}" data-release-href="primary" ${downloadUrl.startsWith('http') ? 'target="_blank" rel="noopener noreferrer"' : ''}><span data-release-field="ctaLabel">${escapeHtml(ctaText)}</span></a></article>
     <article class="price-card featured reveal"><span class="badge">Current Early-Access Price</span><h3 class="price-name mt-5">OmiiPulse Pro Annual</h3><div class="price-value">₹99 <small>/ 365 days</small></div><p class="price-description">A fixed-term premium plan with manual renewal. The amount includes applicable taxes charged at checkout.</p><ul class="list-check"><li><span class="check-bullet">${icon('check')}</span><span>Unlimited practice &amp; full available PYQ library</span></li><li><span class="check-bullet">${icon('check')}</span><span>Advanced analytics, Mistake Vault and bookmarks</span></li><li><span class="check-bullet">${icon('check')}</span><span>Custom test builder and priority cloud sync</span></li></ul><a class="btn btn-primary" href="/pricing/">Review Pro Plan Terms</a><p class="text-xs text-ink-500 mt-3">Manual renewal • No free trial • Activated within 1–5 minutes after successful Cashfree verification.</p></article>
   </div>`;
 }
@@ -275,7 +481,8 @@ function newsletter(formName = 'release-updates') {
 
 function cta({ title, text, primary, secondary, id = '', newsletter: includeNewsletter = false }) {
   const titleId = id || `cta-${Math.random().toString(36).slice(2,7)}`;
-  return `<div class="cta-panel reveal" aria-labelledby="${titleId}"><h2 id="${titleId}">${title}</h2><p>${text}</p>${includeNewsletter ? newsletter('homepage-updates') : `<div class="cta-actions"><a class="btn btn-primary" href="${primary[1]}" ${primary[1].startsWith('http') ? 'target="_blank" rel="noopener noreferrer"' : ''}>${primary[0]} ${icon('download')}</a><a class="btn btn-secondary" href="${secondary[1]}">${secondary[0]}</a></div>`}</div>`;
+  const isPrimaryRelease = Boolean(primary[2]);
+  return `<div class="cta-panel reveal" aria-labelledby="${titleId}"><h2 id="${titleId}">${title}</h2><p>${text}</p>${includeNewsletter ? newsletter('homepage-updates') : `<div class="cta-actions"><a class="btn btn-primary" href="${escapeHtml(primary[1])}" ${isPrimaryRelease ? 'data-release-href="primary"' : ''} ${primary[1].startsWith('http') ? 'target="_blank" rel="noopener noreferrer"' : ''}><span ${isPrimaryRelease ? 'data-release-field="ctaLabel"' : ''}>${escapeHtml(primary[0])}</span> ${icon('download')}</a><a class="btn btn-secondary" href="${secondary[1]}">${secondary[0]}</a></div>`}</div>`;
 }
 
 function contactForm(name, title, supportMode = false) {
@@ -295,20 +502,30 @@ function pageHero(page, eyebrow, title, intro, extra = '') {
   return `<section class="page-hero" aria-labelledby="page-title"><div class="site-shell">${breadcrumbs(page)}<span class="eyebrow">${eyebrow}</span><h1 id="page-title" class="title-lg">${title}</h1><p class="lede">${intro}</p>${extra?`<div class="mt-6">${extra}</div>`:''}</div></section>`;
 }
 
-function legalPage(page, title, intro, sections) {
+function legalPage(page, title, intro, sections, release) {
   const pageIntro = pageHero(page, 'Legal, trust & transparency', title, intro);
   const toc = sections.map(([id,heading])=>`<a href="#${id}">${heading}</a>`).join('');
   const body = sections.map(([id,heading,content])=>`<section aria-labelledby="${id}"><h2 id="${id}">${heading}</h2>${content}</section>`).join('');
-  return `${pageIntro}<section class="section"><div class="site-shell prose-wrap"><aside class="prose-nav" aria-label="On this page"><div class="prose-nav-inner"><strong>On this page</strong>${toc}</div></aside><article class="legal-prose"><div class="legal-meta"><span><strong>Effective:</strong> ${site.effectiveDate}</span><span><strong>Last updated:</strong> ${site.lastUpdated}</span><span><strong>Jurisdiction:</strong> India</span></div><div class="legal-note"><p class="m-0 text-sm"><strong>Plain-language status:</strong> OmiiPulse is an independent EdTech platform. Official Android APK version <code>${apkConfig.version}</code> is available for direct web download. OmiiPulse Free and the fixed-term Pro Annual early-access plan are described in these policies; eligible payments are processed through Cashfree Payments.</p></div>${body}<div class="policy-contact"><strong>Need help with this document?</strong><p>Use the <a href="/contact/">official Contact page</a> and select the relevant request type.</p></div></article></div></section>`;
+  const statusText = release
+    ? `Official Android APK <code data-release-field="versionTag">${escapeHtml(release.versionTag)}</code> (${escapeHtml(release.channelLabel)}) is distributed via our <a href="/download/">Download Center</a>.`
+    : `Official Android APK releases are distributed via our <a href="/download/">Download Center</a>.`;
+  return `${pageIntro}<section class="section"><div class="site-shell prose-wrap"><aside class="prose-nav" aria-label="On this page"><div class="prose-nav-inner"><strong>On this page</strong>${toc}</div></aside><article class="legal-prose"><div class="legal-meta"><span><strong>Effective:</strong> ${site.effectiveDate}</span><span><strong>Last updated:</strong> ${site.lastUpdated}</span><span><strong>Jurisdiction:</strong> India</span></div><div class="legal-note"><p class="m-0 text-sm"><strong>Plain-language status:</strong> OmiiPulse is an independent EdTech platform. ${statusText} OmiiPulse Free and the fixed-term Pro Annual early-access plan are described in these policies; eligible payments are processed through Cashfree Payments.</p></div>${body}<div class="policy-contact"><strong>Need help with this document?</strong><p>Use the <a href="/contact/">official Contact page</a> and select the relevant request type.</p></div></article></div></section>`;
 }
 
-function header(page) {
+function header(page, release) {
   const nav = primaryNav.map(({label,href})=>`<a class="nav-link" href="${href}"${page.navKey===href.split('/')[1]?' aria-current="page"':''}>${label}</a>`).join('');
   const mobileExtras = [...productLinks, ...trustLinks].filter((item,index,array)=>array.findIndex(x=>x.href===item.href)===index).map(({label,href})=>`<a href="${href}">${label}</a>`).join('');
+  const downloadUrl = release ? release.apkUrl : '/download/';
+  const topbarText = release
+    ? `OmiiPulse Android ${release.versionTag} (${release.channelLabel}) — Direct Verified APK`
+    : 'OmiiPulse Official Android Distribution — Check Release Center';
+  const shortBtnLabel = release ? `Download APK ${release.versionTag}` : 'Download APK';
+  const fullBtnLabel = release ? `Download APK (${release.versionTag})` : 'Download APK';
+
   return `<div class="topbar">
     <div class="site-shell topbar-inner">
       <span class="topbar-dot"></span>
-      <span>Official OmiiPulse Android APK ${apkConfig.version} is live — Direct Web Download Available</span>
+      <span data-release-field="topbarText">${escapeHtml(topbarText)}</span>
     </div>
   </div>
   <header class="site-header" data-header>
@@ -323,9 +540,9 @@ function header(page) {
           ${icon('sun', 'icon theme-icon-sun')}
           ${icon('moon', 'icon theme-icon-moon')}
         </button>
-        <a class="btn btn-secondary btn-sm" href="/download/">Install Guide</a>
-        <a class="btn btn-primary btn-sm" href="${apkConfig.downloadUrl}" target="_blank" rel="noopener noreferrer">
-          Download APK ${apkConfig.version} ${icon('download')}
+        <a class="btn btn-secondary btn-sm" href="/download/">Release Center</a>
+        <a class="btn btn-primary btn-sm" href="${escapeHtml(downloadUrl)}" data-release-href="primary" ${downloadUrl.startsWith('http') ? 'target="_blank" rel="noopener noreferrer"' : ''}>
+          <span data-release-field="ctaShortLabel">${escapeHtml(shortBtnLabel)}</span> ${icon('download')}
         </a>
         <button class="mobile-toggle" type="button" data-menu-toggle aria-expanded="false" aria-label="Open navigation" aria-controls="mobile-menu">
           ${icon('menu','icon icon-lg').replace('<svg','<svg data-menu-icon')}
@@ -335,15 +552,23 @@ function header(page) {
   </header>
   <nav id="mobile-menu" class="mobile-menu" data-mobile-menu aria-label="Mobile navigation">
     ${nav}
-    <a class="nav-link text-cyan-400 font-bold" href="${apkConfig.downloadUrl}" target="_blank" rel="noopener noreferrer">
-      Download APK (${apkConfig.version}) ${icon('download')}
+    <a class="nav-link text-cyan-400 font-bold" href="${escapeHtml(downloadUrl)}" data-release-href="primary" ${downloadUrl.startsWith('http') ? 'target="_blank" rel="noopener noreferrer"' : ''}>
+      <span data-release-field="ctaLabel">${escapeHtml(fullBtnLabel)}</span> ${icon('download')}
     </a>
     <div class="mobile-menu-grid">${mobileExtras}</div>
   </nav>`;
 }
 
-function footer() {
+function footer(release) {
   const col = (title,links)=>`<div class="footer-col"><h3>${title}</h3>${links.map(({label,href})=>`<a href="${href}" ${href.startsWith('http') ? 'target="_blank" rel="noopener noreferrer"' : ''}>${label}</a>`).join('')}</div>`;
+  const downloadUrl = release ? release.apkUrl : '/download/';
+  const footerRelLine = release
+    ? `OmiiPulse Android ${release.versionTag} (${release.fileName})`
+    : 'Verified GitHub Releases Distribution';
+  const stickySub = release
+    ? `${release.versionTag} • ${release.isPrerelease ? 'Beta APK' : 'Stable APK'} • ${release.formattedSize}`
+    : 'Official Verified APK';
+
   return `<footer class="site-footer glass-footer">
     <div class="footer-glow-bar"></div>
     <div class="site-shell-wide footer-main">
@@ -357,9 +582,9 @@ function footer() {
         <div class="legal-identity mt-5 glass-card-sm">
           <div class="flex items-center gap-2 mb-2">
             <span class="topbar-dot"></span>
-            <strong class="text-white text-xs font-bold">Official Android Release:</strong>
+            <strong class="text-white text-xs font-bold">Official Android Distribution:</strong>
           </div>
-          <p class="text-xs text-ink-300">OmiiPulse Android ${apkConfig.version} (<code>${apkConfig.fileName}</code>)<br>Direct Web Host Distribution</p>
+          <p class="text-xs text-ink-300"><span data-release-field="fileName">${escapeHtml(footerRelLine)}</span><br>Verified via <code>renomerx/omiipulse-releases</code></p>
           <div class="mt-3 pt-3 border-t border-white/10 text-xs text-ink-300">
             <strong class="text-white font-semibold">Business Identity:</strong><br>
             OmiiPulse, operated by Aryan (Renomerx)<br>
@@ -380,9 +605,9 @@ function footer() {
     <div class="mobile-sticky-inner">
       <div>
         <span class="text-xs font-bold text-white block">OmiiPulse Android</span>
-        <span class="text-xs text-cyan-400 font-medium block">${apkConfig.version} • Direct APK</span>
+        <span class="text-xs text-cyan-400 font-medium block" data-release-field="stickySubLabel">${escapeHtml(stickySub)}</span>
       </div>
-      <a class="btn btn-primary btn-sm" href="${apkConfig.downloadUrl}" target="_blank" rel="noopener noreferrer">
+      <a class="btn btn-primary btn-sm" href="${escapeHtml(downloadUrl)}" data-release-href="primary" ${downloadUrl.startsWith('http') ? 'target="_blank" rel="noopener noreferrer"' : ''}>
         Download APK ${icon('download')}
       </a>
     </div>
@@ -391,11 +616,32 @@ function footer() {
   <button class="scroll-top" type="button" data-scroll-top aria-label="Scroll to top">${icon('arrow-up')}</button>`;
 }
 
-function schemaFor(page) {
+function schemaFor(page, releaseSnapshot) {
+  const rel = releaseSnapshot?.primary;
+  const softwareApp = {
+    '@type': 'SoftwareApplication',
+    '@id': `${site.baseUrl}/#app`,
+    name: rel?.isPrerelease ? 'OmiiPulse Android (Beta)' : 'OmiiPulse Android',
+    operatingSystem: 'Android',
+    applicationCategory: 'EducationalApplication',
+    downloadUrl: rel ? rel.apkUrl : `${site.baseUrl}/download/`,
+    fileFormat: 'application/vnd.android.package-archive',
+    offers: [
+      { '@type': 'Offer', name: 'OmiiPulse Free', price: '0', priceCurrency: 'INR' },
+      { '@type': 'Offer', name: 'OmiiPulse Pro Annual (365 days)', price: '99', priceCurrency: 'INR' },
+    ],
+  };
+  if (rel) {
+    softwareApp.softwareVersion = rel.version;
+    softwareApp.fileSize = rel.formattedSize;
+    softwareApp.datePublished = rel.publishedAt;
+    softwareApp.releaseNotes = rel.releaseNotes;
+  }
+
   const base = [
     { '@type':'Organization', '@id':`${site.baseUrl}/#organization`, name:site.name, legalName:site.legalDisplayName, url:`${site.baseUrl}/`, logo:`${site.baseUrl}/assets/icons/icon-512.png`, description:site.description, founder:{'@type':'Person',name:site.foundedBy,url:site.portfolioUrl}, address:{'@type':'PostalAddress',addressLocality:site.city,addressRegion:site.state,postalCode:site.postalCode,addressCountry:'IN'}, contactPoint:[{'@type':'ContactPoint',contactType:'customer support',email:site.supportEmail,availableLanguage:['English','Hindi']},{'@type':'ContactPoint',contactType:'privacy and grievance',email:site.privacyEmail}], areaServed:{'@type':'Country',name:'India'} },
     { '@type':'WebSite', '@id':`${site.baseUrl}/#website`, url:`${site.baseUrl}/`, name:site.name, publisher:{'@id':`${site.baseUrl}/#organization`}, inLanguage:'en-IN' },
-    { '@type':'SoftwareApplication', '@id':`${site.baseUrl}/#app`, name:'OmiiPulse Android', operatingSystem:'Android', applicationCategory:'EducationalApplication', softwareVersion:apkConfig.version, downloadUrl:apkConfig.downloadUrl, fileFormat:'application/vnd.android.package-archive', offers:{'@type':'Offer',price:'0',priceCurrency:'INR'} }
+    softwareApp,
   ];
   if (page.slug) base.push({ '@type':'BreadcrumbList', itemListElement:[
     {'@type':'ListItem',position:1,name:'Home',item:`${site.baseUrl}/`},
@@ -405,19 +651,43 @@ function schemaFor(page) {
   return JSON.stringify({'@context':'https://schema.org','@graph':base});
 }
 
-function helpersFor(page) {
+function helpersFor(page, releaseSnapshot) {
+  const release = releaseSnapshot?.primary || null;
   return {
-    icon, phoneMock, productPhone, studyDashboard, featureCard, featureVisual, interactiveShowcase, carousel, screenshotGallery, roadmap, downloadCard, installGuide, pricingCards, faqList, newsletter, cta, contactForm, deletionForm,
+    icon, phoneMock, productPhone, studyDashboard, featureCard, carousel, screenshotGallery,
+    primary: release,
+    releaseSnapshot,
+    versionTag: () => release ? release.versionTag : 'Android',
+    channelBadge: () => release ? `${release.versionTag} ${release.isPrerelease ? 'Beta' : 'Stable'}` : 'Release Center',
+    downloadUrl: () => release ? release.apkUrl : '/download/',
+    ctaLabel: () => release ? `Download APK (${release.versionTag})` : 'View Release Center',
+    featureVisual: (iconName, title) => featureVisual(iconName, title, release),
+    interactiveShowcase: () => interactiveShowcase(release),
+    roadmap: (full = false) => roadmap(full, release),
+    downloadSummaryCard: () => downloadSummaryCard(release),
+    deviceBanner: () => deviceBanner(),
+    releaseCenter: () => releaseCenter(releaseSnapshot),
+    releaseHistorySection: () => releaseHistorySection(releaseSnapshot),
+    installGuide: () => installGuide(release),
+    pricingCards: () => pricingCards(release),
+    faqList, newsletter, cta, contactForm, deletionForm,
     pageHero: (eyebrow,title,intro,extra='') => pageHero(page,eyebrow,title,intro,extra),
-    legalPage: (title,intro,sections) => legalPage(page,title,intro,sections)
+    legalPage: (title,intro,sections) => legalPage(page,title,intro,sections,release)
   };
 }
 
-
-function renderDocument(page, body) {
+function renderDocument(page, body, releaseSnapshot) {
   const canonical = page.slug ? `${site.baseUrl}/${page.slug}/` : `${site.baseUrl}/`;
   const title = page.title;
   const description = page.description || site.description;
+  const ogImgPath = `${page.ogImage || '/assets/images/og-cover.png'}?v=${site.ogVersion}`;
+  const ogImgUrl = `${site.baseUrl}${ogImgPath}`;
+  const ogImgAlt = page.ogAlt || 'OmiiPulse — Study with clarity. Progress with purpose. NEET preparation platform.';
+  const release = releaseSnapshot?.primary || null;
+  const embeddedData = page.slug === 'download'
+    ? `\n  <script id="omiipulse-release-data" type="application/json">${safeJsonForScript(releaseSnapshot)}</script>`
+    : '';
+
   return `<!doctype html>
 <html lang="en-IN">
 <head>
@@ -441,68 +711,81 @@ function renderDocument(page, body) {
   <meta property="og:title" content="${escapeHtml(title)}">
   <meta property="og:description" content="${escapeHtml(description)}">
   <meta property="og:url" content="${canonical}">
-  <meta property="og:image" content="${site.baseUrl}/assets/images/og-cover.png">
+  <meta property="og:image" content="${ogImgUrl}">
+  <meta property="og:image:secure_url" content="${ogImgUrl}">
+  <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="${escapeHtml(ogImgAlt)}">
   <meta property="og:locale" content="en_IN">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="${escapeHtml(title)}">
   <meta name="twitter:description" content="${escapeHtml(description)}">
-  <meta name="twitter:image" content="${site.baseUrl}/assets/images/og-cover.png">
-  <script type="application/ld+json">${schemaFor(page)}</script>
+  <meta name="twitter:image" content="${ogImgUrl}">
+  <meta name="twitter:image:alt" content="${escapeHtml(ogImgAlt)}">
+  <script type="application/ld+json">${schemaFor(page, releaseSnapshot)}</script>${embeddedData}
   <script type="module" src="/assets/js/main.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to main content</a>
-  ${header(page)}
+  ${header(page, release)}
   <main id="main-content">${body}</main>
-  ${footer()}
+  ${footer(release)}
 </body>
 </html>`;
 }
 
-function specialPage({slug,title,description,content,noIndex=false}) {
+function specialPage({slug,title,description,content,noIndex=false}, releaseSnapshot) {
   const page = {slug,navKey:'',title,description};
-  let html = renderDocument(page,content);
+  let html = renderDocument(page,content,releaseSnapshot);
   if (noIndex) html = html.replace('content="index, follow, max-image-preview:large"','content="noindex, follow"');
   return {page,html};
 }
 
-async function generateImages() {
-  const ogSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630"><defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#07111f"/><stop offset=".55" stop-color="#14213b"/><stop offset="1" stop-color="#251660"/></linearGradient><linearGradient id="g"><stop stop-color="#987cff"/><stop offset="1" stop-color="#22d3d6"/></linearGradient><filter id="b"><feGaussianBlur stdDeviation="70"/></filter></defs><rect width="1200" height="630" fill="url(#bg)"/><circle cx="940" cy="110" r="210" fill="#22d3d6" opacity=".12" filter="url(#b)"/><circle cx="210" cy="80" r="240" fill="#7c5cff" opacity=".2" filter="url(#b)"/><g transform="translate(95 105)"><rect width="82" height="82" rx="24" fill="#fff"/><path d="M63 34A22 22 0 1 0 64 50" fill="none" stroke="url(#g)" stroke-width="10" stroke-linecap="round"/><path d="M21 43h11l4-9 7 20 5-11h17" fill="none" stroke="#06b6bb" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g><text x="200" y="165" fill="#fff" font-family="Inter,Arial,sans-serif" font-size="58" font-weight="800">Omii<tspan fill="#987cff">Pulse</tspan></text><text x="95" y="315" fill="#fff" font-family="Inter,Arial,sans-serif" font-size="72" font-weight="800">Study with clarity.</text><text x="95" y="395" fill="url(#g)" font-family="Inter,Arial,sans-serif" font-size="72" font-weight="800">Progress with purpose.</text><text x="98" y="475" fill="#b3bfd0" font-family="Inter,Arial,sans-serif" font-size="28">A focused digital learning platform for NEET preparation.</text><g opacity=".7" fill="none" stroke="url(#g)" stroke-width="3"><path d="M905 250c80 85-20 180 85 275"/><path d="M1030 250c-80 85 20 180-85 275"/></g></svg>`;
-  await writeFile(path.join(out,'assets','images','og-cover.svg'),ogSvg);
-}
-
 async function build() {
+  const releaseSnapshot = await loadBuildReleaseSnapshot();
+
   await rm(out,{recursive:true,force:true});
   await mkdir(out,{recursive:true});
   await cp(staticDir,out,{recursive:true});
   await mkdir(path.join(out,'assets','css'),{recursive:true});
-  await generateImages();
 
   for (const page of allPages) {
     faqCounter = 0;
-    const body = page.render(helpersFor(page));
-    const html = renderDocument(page,body);
+    const body = page.render(helpersFor(page, releaseSnapshot));
+    const html = renderDocument(page, body, releaseSnapshot);
     const dir = page.slug ? path.join(out,page.slug) : out;
     await mkdir(dir,{recursive:true});
     await writeFile(path.join(dir,'index.html'),html);
   }
 
-  const thankYou = specialPage({slug:'thank-you',title:'Thank You — OmiiPulse',description:'Your request has been received by OmiiPulse.',noIndex:true,content:`<section class="not-found"><div class="site-shell"><span class="badge badge-cyan">Request received</span><h1 class="title-lg mt-6">Thank you for reaching out.</h1><p class="lede mx-auto mt-5">Your form was submitted. Keep a copy of any relevant reference information and return to the official website for product updates.</p><div class="hero-actions justify-center"><a class="btn btn-primary" href="/">Return home ${icon('arrow-right')}</a><a class="btn btn-secondary" href="/support/">Visit support</a></div></div></section>`});
+  const thankYou = specialPage({slug:'thank-you',title:'Thank You — OmiiPulse',description:'Your request has been received by OmiiPulse.',noIndex:true,content:`<section class="not-found"><div class="site-shell"><span class="badge badge-cyan">Request received</span><h1 class="title-lg mt-6">Thank you for reaching out.</h1><p class="lede mx-auto mt-5">Your form was submitted. Keep a copy of any relevant reference information and return to the official website for product updates.</p><div class="hero-actions justify-center"><a class="btn btn-primary" href="/">Return home ${icon('arrow-right')}</a><a class="btn btn-secondary" href="/support/">Visit support</a></div></div></section>`}, releaseSnapshot);
   await mkdir(path.join(out,'thank-you'),{recursive:true});
   await writeFile(path.join(out,'thank-you','index.html'),thankYou.html);
 
-  const notFound = specialPage({slug:'404',title:'Page Not Found — OmiiPulse',description:'The requested OmiiPulse page could not be found.',noIndex:true,content:`<section class="not-found"><div class="site-shell"><div class="not-found-code">404</div><h1 class="title-md mt-8">This page missed the study plan.</h1><p class="lede mx-auto mt-4">The link may be outdated or the page may have moved. Use the official navigation to continue.</p><div class="hero-actions justify-center"><a class="btn btn-primary" href="/">Return home ${icon('arrow-right')}</a><a class="btn btn-secondary" href="/support/">Get support</a></div></div></section>`});
+  const notFound = specialPage({slug:'404',title:'Page Not Found — OmiiPulse',description:'The requested OmiiPulse page could not be found.',noIndex:true,content:`<section class="not-found"><div class="site-shell"><div class="not-found-code">404</div><h1 class="title-md mt-8">This page missed the study plan.</h1><p class="lede mx-auto mt-4">The link may be outdated or the page may have moved. Use the official navigation to continue.</p><div class="hero-actions justify-center"><a class="btn btn-primary" href="/">Return home ${icon('arrow-right')}</a><a class="btn btn-secondary" href="/support/">Get support</a></div></div></section>`}, releaseSnapshot);
   await writeFile(path.join(out,'404.html'),notFound.html);
 
-  const urls = allPages.map(page=>`${site.baseUrl}${page.slug?`/${page.slug}/`:'/'}`);
-  const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((url,index)=>`  <url><loc>${url}</loc><lastmod>2026-07-25</lastmod><changefreq>${index===0?'weekly':'monthly'}</changefreq><priority>${index===0?'1.0':'0.7'}</priority></url>`).join('\n')}\n</urlset>\n`;
-  await writeFile(path.join(out,'sitemap.xml'),sitemap);
-  await writeFile(path.join(out,'robots.txt'),`User-agent: *\nAllow: /\nDisallow: /thank-you/\n\nSitemap: ${site.baseUrl}/sitemap.xml\n`);
-  await writeFile(path.join(out,'_redirects'),`/home / 301\n/privacy /privacy-policy/ 301\n/terms /terms-and-conditions/ 301\n`);
+  const releaseDateIso = releaseSnapshot?.primary?.publishedAt
+    ? releaseSnapshot.primary.publishedAt.slice(0, 10)
+    : '2026-12-09';
+  const siteDateIso = '2026-12-09';
 
-  console.log(`Generated ${allPages.length + 2} HTML pages in ${out}`);
+  const sitemapEntries = allPages.map((page) => {
+    const loc = `${site.baseUrl}${page.slug ? `/${page.slug}/` : '/'}`;
+    const isDynamic = page.slug === '' || page.slug === 'download';
+    const lastmod = isDynamic ? releaseDateIso : siteDateIso;
+    const freq = isDynamic ? 'weekly' : 'monthly';
+    const priority = page.slug === '' ? '1.0' : (page.slug === 'download' ? '0.9' : '0.7');
+    return `  <url><loc>${loc}</loc><lastmod>${lastmod}</lastmod><changefreq>${freq}</changefreq><priority>${priority}</priority></url>`;
+  });
+  const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${sitemapEntries.join('\n')}\n</urlset>\n`;
+  await writeFile(path.join(out,'sitemap.xml'),sitemap);
+
+  await writeFile(path.join(out,'robots.txt'),`User-agent: *\nAllow: /\nDisallow: /thank-you/\nDisallow: /api/\nDisallow: /.netlify/\n\nSitemap: ${site.baseUrl}/sitemap.xml\n`);
+  await writeFile(path.join(out,'_redirects'),`/api/releases /.netlify/functions/releases 200\n/home / 301\n/privacy /privacy-policy/ 301\n/terms /terms-and-conditions/ 301\n`);
+
+  console.log(`Generated ${allPages.length + 2} HTML pages in ${out} (release source: ${releaseSnapshot.source}, primary: ${releaseSnapshot.primary?.versionTag || 'none'})`);
 }
 
 await build();

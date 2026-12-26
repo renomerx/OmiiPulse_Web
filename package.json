@@ -10,7 +10,7 @@
     "generate": "node scripts/build.mjs",
     "build": "node scripts/build.mjs && npx @tailwindcss/cli -i src/css/input.css -o public/assets/css/site.css --minify",
     "check": "node scripts/check.mjs",
-    "test": "node --test tests/release-service.test.mjs tests/static-output.test.mjs"
+    "test": "node --test tests/release-service.test.mjs tests/static-output.test.mjs tests/community-growth.test.mjs"
   },
   "devDependencies": {
     "@tailwindcss/cli": "^4.1.11",

@@ -20,7 +20,7 @@ async function walk(dir) {
 
 const files = await walk(publicDir);
 const htmlFiles = files.filter((file) => file.endsWith('.html') && !/^google[a-f0-9]+\.html$/.test(path.basename(file)));
-const requiredRoutes = ['about','features','pricing','support','contact','faq','download','roadmap','privacy-policy','terms-and-conditions','refund-policy','cancellation-policy','data-deletion-policy','cookies-policy','disclaimer','security','accessibility'];
+const requiredRoutes = ['about','features','pricing','support','contact','faq','download','community','roadmap','privacy-policy','terms-and-conditions','refund-policy','cancellation-policy','data-deletion-policy','cookies-policy','disclaimer','security','accessibility'];
 
 for (const route of requiredRoutes) {
   const target = path.join(publicDir, route, 'index.html');
@@ -88,6 +88,7 @@ for (const required of [
   'assets/images/og-download.png',
   'assets/images/og-pricing.png',
   'assets/images/og-features.png',
+  'assets/images/og-community.png',
   'assets/fonts/inter-latin-wght-normal.woff2',
 ]) {
   try { await stat(path.join(publicDir,required)); } catch { errors.push(`Missing output asset: ${required}`); }

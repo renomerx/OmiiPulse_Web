@@ -1,7 +1,7 @@
 import { cp, mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { site, distributionConfig, primaryNav, companyLinks, productLinks, trustLinks, legalLinks } from '../src/content/site.mjs';
+import { site, distributionConfig, communityChannels, officialSameAsUrls, primaryNav, companyLinks, productLinks, trustLinks, legalLinks } from '../src/content/site.mjs';
 import { pages, commonFaqs } from '../src/content/pages.mjs';
 import { legalPages } from '../src/content/legal.mjs';
 import { loadBuildReleaseSnapshot } from '../src/lib/release-build-loader.mjs';
@@ -566,7 +566,97 @@ function header(page, release) {
   </nav>`;
 }
 
-function footer(release) {
+function communitySection(heading = 'Stay connected with official OmiiPulse channels.') {
+  const tg = communityChannels.telegram;
+  const wa = communityChannels.whatsapp;
+  const bot = communityChannels.helpdesk;
+  return `<div class="community-grid reveal">
+    <article class="community-card community-card-primary">
+      <div class="flex items-center justify-between gap-3">
+        <span class="community-icon community-icon-telegram">${icon('telegram', 'icon icon-lg')}</span>
+        <span class="badge badge-cyan">${escapeHtml(tg.badge)}</span>
+      </div>
+      <h3 class="mt-4">${escapeHtml(tg.name)}</h3>
+      <p>${escapeHtml(tg.description)}</p>
+      <p class="community-note">${icon('message')} <span>Associated discussion group is accessible natively inside Telegram from the channel.</span></p>
+      <a class="btn btn-primary w-full justify-center mt-4" href="${tg.url}" target="_blank" rel="noopener noreferrer" data-community-link="telegram">
+        Join Telegram Community ${icon('external')}
+      </a>
+    </article>
+
+    <article class="community-card">
+      <div class="flex items-center justify-between gap-3">
+        <span class="community-icon community-icon-whatsapp">${icon('whatsapp', 'icon icon-lg')}</span>
+        <span class="badge">${escapeHtml(wa.badge)}</span>
+      </div>
+      <h3 class="mt-4">${escapeHtml(wa.name)}</h3>
+      <p>${escapeHtml(wa.description)}</p>
+      <a class="btn btn-secondary w-full justify-center mt-auto" href="${wa.url}" target="_blank" rel="noopener noreferrer" data-community-link="whatsapp">
+        Follow WhatsApp Channel ${icon('external')}
+      </a>
+    </article>
+
+    <article class="community-card">
+      <div class="flex items-center justify-between gap-3">
+        <span class="community-icon community-icon-bot">${icon('bot', 'icon icon-lg')}</span>
+        <span class="badge">${escapeHtml(bot.badge)}</span>
+      </div>
+      <h3 class="mt-4">${escapeHtml(bot.name)}</h3>
+      <p>${escapeHtml(bot.description)}</p>
+      <a class="btn btn-secondary w-full justify-center mt-auto" href="${bot.url}" target="_blank" rel="noopener noreferrer" data-community-link="helpdesk">
+        Open Helpdesk Bot ${icon('external')}
+      </a>
+    </article>
+  </div>
+  <p class="sr-only">${escapeHtml(heading)}</p>`;
+}
+
+function contextualCommunityBanner({ eyebrow, title, text, showHelpdesk = false }) {
+  const tg = communityChannels.telegram;
+  const wa = communityChannels.whatsapp;
+  const bot = communityChannels.helpdesk;
+  return `<div class="community-banner reveal">
+    <div>
+      <span class="eyebrow">${escapeHtml(eyebrow)}</span>
+      <h3 class="community-banner-title">${escapeHtml(title)}</h3>
+      <p class="community-banner-text">${escapeHtml(text)}</p>
+    </div>
+    <div class="community-banner-actions">
+      ${showHelpdesk
+    ? `<a class="btn btn-primary btn-sm" href="${bot.url}" target="_blank" rel="noopener noreferrer" data-community-link="helpdesk">${icon('bot')} Open Helpdesk Bot</a>
+       <a class="btn btn-secondary btn-sm" href="${tg.url}" target="_blank" rel="noopener noreferrer" data-community-link="telegram">${icon('telegram')} Telegram Channel</a>`
+    : `<a class="btn btn-primary btn-sm" href="${tg.url}" target="_blank" rel="noopener noreferrer" data-community-link="telegram">${icon('telegram')} Join Telegram</a>
+       <a class="btn btn-secondary btn-sm" href="${wa.url}" target="_blank" rel="noopener noreferrer" data-community-link="whatsapp">${icon('whatsapp')} Follow WhatsApp</a>`}
+    </div>
+  </div>`;
+}
+
+function communityInviteSheet() {
+  const tg = communityChannels.telegram;
+  const wa = communityChannels.whatsapp;
+  return `<aside class="community-sheet" id="community-invite-sheet" data-community-sheet role="dialog" aria-modal="false" aria-labelledby="community-sheet-title" aria-describedby="community-sheet-desc" hidden>
+    <div class="community-sheet-head">
+      <div class="flex items-center gap-2">
+        <span class="community-sheet-icon">${icon('telegram')}</span>
+        <strong id="community-sheet-title" class="community-sheet-title">Join the OmiiPulse Community</strong>
+      </div>
+      <button type="button" class="community-sheet-close" data-community-dismiss aria-label="Dismiss community invitation">
+        ${icon('x')}
+      </button>
+    </div>
+    <p id="community-sheet-desc" class="community-sheet-desc">Get verified APK release alerts, NEET study tips, and transparent updates—optional and zero spam.</p>
+    <div class="community-sheet-actions">
+      <a class="btn btn-primary btn-sm" href="${tg.url}" target="_blank" rel="noopener noreferrer" data-community-cta="telegram">
+        Join Telegram Community ${icon('external')}
+      </a>
+      <a class="btn btn-secondary btn-sm" href="${wa.url}" target="_blank" rel="noopener noreferrer" data-community-cta="whatsapp">
+        Follow WhatsApp Channel
+      </a>
+    </div>
+  </aside>`;
+}
+
+function footer(release, page) {
   const col = (title,links)=>`<div class="footer-col"><h3>${title}</h3>${links.map(({label,href})=>`<a href="${href}" ${href.startsWith('http') ? 'target="_blank" rel="noopener noreferrer"' : ''}>${label}</a>`).join('')}</div>`;
   const downloadUrl = release ? release.apkUrl : '/download/';
   const footerRelLine = release
@@ -575,6 +665,7 @@ function footer(release) {
   const stickySub = release
     ? `${release.versionTag} • ${release.isPrerelease ? 'Beta APK' : 'Stable APK'} • ${release.formattedSize}`
     : 'Official Verified APK';
+  const showSheet = !['community', 'thank-you', '404'].includes(page?.slug || '');
 
   return `<footer class="site-footer glass-footer">
     <div class="footer-glow-bar"></div>
@@ -585,6 +676,12 @@ function footer(release) {
           <span class="brand-word">Omii<span class="brand-pulse">Pulse</span></span>
         </a>
         <p class="mt-3">A modern, focused digital learning engine for serious NEET preparation. Topic-wise practice, PYQs, performance analytics, daily goals, and cloud synchronization.</p>
+
+        <div class="footer-social-links mt-4" aria-label="Official OmiiPulse community and support channels">
+          <a class="footer-social-link" href="${communityChannels.telegram.url}" target="_blank" rel="noopener noreferrer" aria-label="Join OmiiPulse Telegram Channel">${icon('telegram')} <span>Telegram</span></a>
+          <a class="footer-social-link" href="${communityChannels.whatsapp.url}" target="_blank" rel="noopener noreferrer" aria-label="Follow OmiiPulse WhatsApp Channel">${icon('whatsapp')} <span>WhatsApp</span></a>
+          <a class="footer-social-link" href="${communityChannels.helpdesk.url}" target="_blank" rel="noopener noreferrer" aria-label="Open OmiiPulse Helpdesk Bot on Telegram">${icon('bot')} <span>Helpdesk Bot</span></a>
+        </div>
         
         <div class="legal-identity mt-5 glass-card-sm">
           <div class="flex items-center gap-2 mb-2">
@@ -620,6 +717,7 @@ function footer(release) {
     </div>
   </div>
 
+  ${showSheet ? communityInviteSheet() : ''}
   <button class="scroll-top" type="button" data-scroll-top aria-label="Scroll to top">${icon('arrow-up')}</button>`;
 }
 
@@ -634,7 +732,7 @@ function parseSiteDateIso(value) {
 function schemaFor(page, releaseSnapshot) {
   const rel = releaseSnapshot?.primary;
   const base = [
-    { '@type':'Organization', '@id':`${site.baseUrl}/#organization`, name:site.name, legalName:site.legalDisplayName, url:`${site.baseUrl}/`, logo:`${site.baseUrl}/assets/icons/icon-512.png`, description:site.description, founder:{'@type':'Person',name:site.foundedBy,url:site.portfolioUrl}, address:{'@type':'PostalAddress',addressLocality:site.city,addressRegion:site.state,postalCode:site.postalCode,addressCountry:'IN'}, contactPoint:[{'@type':'ContactPoint',contactType:'customer support',email:site.supportEmail,availableLanguage:['English','Hindi']},{'@type':'ContactPoint',contactType:'privacy and grievance',email:site.privacyEmail}], areaServed:{'@type':'Country',name:'India'} },
+    { '@type':'Organization', '@id':`${site.baseUrl}/#organization`, name:site.name, legalName:site.legalDisplayName, url:`${site.baseUrl}/`, logo:`${site.baseUrl}/assets/icons/icon-512.png`, description:site.description, sameAs:[...officialSameAsUrls], founder:{'@type':'Person',name:site.foundedBy,url:site.portfolioUrl}, address:{'@type':'PostalAddress',addressLocality:site.city,addressRegion:site.state,postalCode:site.postalCode,addressCountry:'IN'}, contactPoint:[{'@type':'ContactPoint',contactType:'customer support',email:site.supportEmail,availableLanguage:['English','Hindi']},{'@type':'ContactPoint',contactType:'privacy and grievance',email:site.privacyEmail}], areaServed:{'@type':'Country',name:'India'} },
     { '@type':'WebSite', '@id':`${site.baseUrl}/#website`, url:`${site.baseUrl}/`, name:site.name, publisher:{'@id':`${site.baseUrl}/#organization`}, inLanguage:'en-IN' },
   ];
   if (SOFTWARE_APP_SLUGS.has(page.slug)) {
@@ -686,7 +784,7 @@ function helpersFor(page, releaseSnapshot) {
     releaseHistorySection: () => releaseHistorySection(releaseSnapshot),
     installGuide: () => installGuide(release),
     pricingCards: () => pricingCards(release),
-    faqList, newsletter, cta, contactForm, deletionForm,
+    faqList, newsletter, cta, contactForm, deletionForm, communitySection, contextualCommunityBanner, communityChannels,
     pageHero: (eyebrow,title,intro,extra='') => pageHero(page,eyebrow,title,intro,extra),
     legalPage: (title,intro,sections) => legalPage(page,title,intro,sections,release)
   };
@@ -746,7 +844,7 @@ function renderDocument(page, body, releaseSnapshot) {
   <a class="skip-link" href="#main-content">Skip to main content</a>
   ${header(page, release)}
   <main id="main-content">${body}</main>
-  ${footer(release)}
+  ${footer(release, page)}
 </body>
 </html>`;
 }

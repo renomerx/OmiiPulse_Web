@@ -4,6 +4,7 @@ import { initCarousels } from './carousel.js';
 import { initShowcase } from './showcase.js';
 import { initTheme } from './theme.js';
 import { initReleases } from './releases.js';
+import { initCommunityInvite } from './community.js';
 
 function boot() {
   document.documentElement.classList.add('js-ready');
@@ -16,6 +17,7 @@ function boot() {
   initCarousels();
   initShowcase();
   initReleases();
+  initCommunityInvite();
   setDynamicValues();
 }
 

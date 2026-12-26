@@ -39,18 +39,58 @@ export const distributionConfig = {
   canonicalDownloadUrl: 'https://omiipulse.netlify.app/download/',
 };
 
+export const communityChannels = Object.freeze({
+  telegram: Object.freeze({
+    id: 'telegram',
+    name: 'OmiiPulse Telegram Channel',
+    shortLabel: 'Telegram Channel',
+    handle: '@OmiiPulse',
+    url: 'https://t.me/OmiiPulse',
+    role: 'primary',
+    badge: 'Primary Community',
+    description: 'Official announcements, verified APK release alerts, NEET study tips, and product updates. Includes access to our associated discussion group natively inside Telegram.',
+  }),
+  whatsapp: Object.freeze({
+    id: 'whatsapp',
+    name: 'OmiiPulse WhatsApp Channel',
+    shortLabel: 'WhatsApp Channel',
+    handle: 'Official Broadcast',
+    url: 'https://whatsapp.com/channel/0029Vb7oezID8SE2JOhSCO1z',
+    role: 'secondary',
+    badge: 'Broadcast Channel',
+    description: 'Follow our official WhatsApp Channel for concise one-way updates, release alerts, and transparent early-access offers directly in WhatsApp.',
+  }),
+  helpdesk: Object.freeze({
+    id: 'helpdesk',
+    name: 'OmiiPulse Helpdesk Bot',
+    shortLabel: 'Helpdesk Bot',
+    handle: '@OmiipulseBot',
+    url: 'https://t.me/OmiipulseBot',
+    role: 'support',
+    badge: 'Telegram Support',
+    description: 'Quick automated help for APK installation, account sign-in guidance, and common NEET preparation app questions—alongside our official email support.',
+  }),
+});
+
+export const officialSameAsUrls = Object.freeze([
+  communityChannels.telegram.url,
+  communityChannels.whatsapp.url,
+  communityChannels.helpdesk.url,
+]);
+
 export const primaryNav = [
   { label: 'Product', href: '/#product-preview' },
   { label: 'Features', href: '/features/' },
   { label: 'Pricing', href: '/pricing/' },
   { label: 'Download', href: '/download/' },
-  { label: 'About', href: '/about/' },
+  { label: 'Community', href: '/community/' },
   { label: 'Support', href: '/support/' },
 ];
 
 export const companyLinks = [
   { label: 'About', href: '/about/' },
   { label: 'Roadmap', href: '/roadmap/' },
+  { label: 'Community', href: '/community/' },
   { label: 'Contact', href: '/contact/' },
   { label: 'Download APK', href: '/download/' },
 ];

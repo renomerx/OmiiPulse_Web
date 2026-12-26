@@ -206,6 +206,18 @@ export const pages = [
         </div>
       </section>
 
+      <section class="section" aria-labelledby="community-home-title">
+        <div class="site-shell">
+          <div class="section-head center reveal">
+            <span class="eyebrow">Official Community &amp; Support</span>
+            <h2 id="community-home-title" class="title-lg">Stay in sync beyond the app.</h2>
+            <p class="lede">Join our Telegram channel for verified APK releases and discussions, follow WhatsApp for broadcast updates, or reach our Helpdesk Bot anytime.</p>
+          </div>
+          ${h.communitySection()}
+          <div class="text-center mt-8"><a class="btn btn-secondary" href="/community/">Explore Community Hub ${h.icon('arrow-right')}</a></div>
+        </div>
+      </section>
+
       <section class="section-sm" aria-labelledby="download-home-cta">
         <div class="site-shell">
           ${h.cta({title:'Ready to elevate your NEET preparation?', text:'Download the verified OmiiPulse Android APK and start your focused topic practice today.', primary:[ctaText, downloadUrl, true], secondary:['Release Center & Guide','/download/'], id:'download-home-cta'})}
@@ -262,7 +274,7 @@ export const pages = [
       <div class="mt-12 overflow-x-auto"><table class="comparison"><thead><tr><th scope="col">Capability</th><th scope="col">OmiiPulse Free</th><th scope="col">Pro Annual</th></tr></thead><tbody>${[['Price and duration','₹0 • No fixed expiry*','₹99 • 365 days'],['Daily and topic-wise practice','Included with limits','Unlimited practice'],['Previous-year questions','Core PYQ access','Full available PYQ library'],['Progress and analytics','Basic','Advanced'],['Daily goals, XP and levels','Included','Included'],['Leaderboard participation','Included','Included'],['Mistake Vault and bookmarks','Basic','Full Mistake Vault'],['Cloud synchronization','Included','Cross-device sync'],['Future AI features','Not included','Not guaranteed; only if explicitly released'],['Renewal','Not applicable','Manual only; no auto-renewal']].map(r=>`<tr>${r.map((c,i)=>`<${i?'td':'th scope="row"'}>${c}</${i?'td':'th'}>`).join('')}</tr>`).join('')}</tbody></table><p class="text-xs text-ink-500 mt-4">* Free access has no fixed expiry while the Free tier remains offered. Features and reasonable limits may change under the Terms, with appropriate notice where required.</p></div>
       </div></section>
       <section class="section soft-section"><div class="site-shell"><div class="section-head"><span class="eyebrow">Billing transparency</span><h2 class="title-lg">What applies to Pro Annual.</h2></div><div class="grid-3">${[['file','₹99 total','Current early-access price for one 365-day access period, inclusive of applicable taxes charged at checkout.'],['calendar','Manual renewal','The plan is fixed-term and does not renew automatically. Buy a new term only if you choose.'],['shield','Cashfree processing','Eligible payments are processed through Cashfree. OmiiPulse never needs your UPI PIN, CVV or OTP.'],['clock','Fast activation','Access is usually activated within 1–5 minutes after successful server-side payment verification.'],['message','Payment support','Keep the order ID and Cashfree reference if you need transaction help.'],['trash','Separate account choices','Plan expiry, refund review and account deletion are different processes explained in policy.']].map(([i,t,d])=>h.featureCard(i,t,d)).join('')}</div></div></section>
-      <section class="section"><div class="site-shell"><div class="section-head center"><span class="eyebrow">Pricing FAQ</span><h2 class="title-lg">No hidden assumptions.</h2></div>${h.faqList(commonFaqs.filter((_,i)=>[8,9,10,13].includes(i)))}</div></section>
+      <section class="section"><div class="site-shell"><div class="section-head center"><span class="eyebrow">Pricing FAQ</span><h2 class="title-lg">No hidden assumptions.</h2></div>${h.faqList(commonFaqs.filter((_,i)=>[8,9,10,13].includes(i)))}<div class="mt-10">${h.contextualCommunityBanner({ eyebrow: 'Transparent Offer Updates', title: 'Get official pricing & early-access announcements.', text: 'Follow our official channels for honest updates on plans, releases, and platform improvements—zero spam or deceptive countdowns.' })}</div></div></section>
       <section class="section-sm"><div class="site-shell">${h.cta({title:'Review the terms before upgrading.',text:'Pro Annual is a 365-day fixed-term digital subscription with manual renewal. Refund requests are reviewed under the published Refund Policy.',primary:['Read refund policy','/refund-policy/'],secondary:['Contact support','/support/']})}</div></section>`
   },
   {
@@ -304,6 +316,7 @@ export const pages = [
             <p class="lede">Review verified past releases from <code>renomerx/omiipulse-releases</code> and learn how OmiiPulse keeps returning learners updated automatically.</p>
           </div>
           ${h.releaseHistorySection()}
+          <div class="mt-8">${h.contextualCommunityBanner({ eyebrow: 'Release Alerts', title: 'Never miss a verified APK update.', text: 'Get notified the moment a new Beta or Stable build is published on Telegram (primary) or WhatsApp.' })}</div>
         </div>
       </section>
 
@@ -321,7 +334,7 @@ export const pages = [
     description: 'Get official help with OmiiPulse APK installation, accounts, learning features, and Cashfree payment references.',
     render: (h) => `
       ${h.pageHero('OmiiPulse Support','Start with the right support path.','Find guidance for APK download, installation, account setup, learning questions, and Cashfree payment references. Email mail@renomerx.is-a.dev or use the form.')}
-      <section class="section"><div class="site-shell"><div class="support-grid">${[['download','APK Installation','Troubleshooting APK downloads, SHA-256 verification, Play Protect, or Android permission settings.','APK Help'],['users','Account & Sign-In','Google Sign-In, profile management, and cloud account synchronization.','Account Help'],['file','Billing & Policies','Order references, Pro Annual activation, refunds, and Cashfree queries.','Billing Guidance']].map(([i,t,d,l])=>`<article class="card reveal"><div class="card-icon">${h.icon(i,'icon icon-lg')}</div><h3>${t}</h3><p>${d}</p><a class="card-link" href="#support-form">${l} ${h.icon('arrow-right')}</a></article>`).join('')}</div></div></section>
+      <section class="section"><div class="site-shell"><div class="support-grid">${[['download','APK Installation','Troubleshooting APK downloads, SHA-256 verification, Play Protect, or Android permission settings.','APK Help'],['users','Account & Sign-In','Google Sign-In, profile management, and cloud account synchronization.','Account Help'],['file','Billing & Policies','Order references, Pro Annual activation, refunds, and Cashfree queries.','Billing Guidance']].map(([i,t,d,l])=>`<article class="card reveal"><div class="card-icon">${h.icon(i,'icon icon-lg')}</div><h3>${t}</h3><p>${d}</p><a class="card-link" href="#support-form">${l} ${h.icon('arrow-right')}</a></article>`).join('')}</div><div class="mt-8">${h.contextualCommunityBanner({ eyebrow: 'Instant Telegram Helpdesk', title: 'Need quick guidance on APK install or common issues?', text: 'Message @OmiipulseBot on Telegram for fast self-service support. For formal grievances or payment references, keep using email or the form below.', showHelpdesk: true })}</div></div></section>
       <section class="section soft-section"><div class="site-shell overview-grid"><div><span class="eyebrow">Quick Guidance</span><h2 class="title-lg">Resolve common issues safely.</h2><ul class="list-check"><li><span class="check-bullet">${h.icon('check')}</span><span>Confirm your APK was downloaded from our official <a href="/download/">Download Center</a> (<code>renomerx/omiipulse-releases</code>).</span></li><li><span class="check-bullet">${h.icon('check')}</span><span>For "Install unknown apps" blocks, enable Chrome / Files permission under Android Settings.</span></li><li><span class="check-bullet">${h.icon('check')}</span><span>For payment queries, keep your Cashfree reference ID handy—never share passwords or OTPs.</span></li><li><span class="check-bullet">${h.icon('check')}</span><span>For account deletion, use the Data Deletion request form.</span></li></ul></div><div id="support-form" class="form-card">${h.contactForm('support-request','Send a Support Request',true)}</div></div></section>
       <section class="section"><div class="site-shell"><div class="section-head center"><span class="eyebrow">Common Questions</span><h2 class="title-lg">Support FAQs</h2></div>${h.faqList(commonFaqs.slice(4,12))}</div></section>`
   },
@@ -333,8 +346,66 @@ export const pages = [
     description: 'Contact OmiiPulse for support, privacy requests, accessibility feedback, partnerships and product questions through the official website.',
     render: (h) => `
       ${h.pageHero('Contact OmiiPulse','Let’s start with the right context.','Use the official form or email mail@renomerx.is-a.dev for support. Privacy and grievance requests may be sent to mail@renomerx.is-a.dev. Requests may be submitted 24/7.')}
-      <section class="section"><div class="site-shell overview-grid"><div><span class="eyebrow">Contact Channels</span><h2 class="title-lg">Official Routes. <span class="gradient-text">Clear Responsibility.</span></h2><p class="lede"><strong>Operator:</strong> Aryan (Renomerx)<br><strong>Business Location:</strong> Prayagraj, Uttar Pradesh 211002, India<br><strong>Support Email:</strong> <a href="mailto:mail@renomerx.is-a.dev">mail@renomerx.is-a.dev</a><br><strong>Privacy &amp; Grievances:</strong> <a href="mailto:mail@renomerx.is-a.dev">mail@renomerx.is-a.dev</a></p><p class="text-sm text-ink-500">Select the request type so it can be reviewed with the right context.</p><div class="grid-2 mt-8">${[['message','General & Support','Product, account and learning questions.'],['shield','Privacy & Deletion','Privacy rights and verified account deletion requests.'],['eye','Accessibility','Barriers, assistive technology feedback and format requests.'],['users','Business Enquiries','Partnership and institutional conversations.']].map(([i,t,d])=>h.featureCard(i,t,d)).join('')}</div></div><div class="form-card">${h.contactForm('contact-request','Send a Message')}</div></div></section>
+      <section class="section"><div class="site-shell overview-grid"><div><span class="eyebrow">Contact Channels</span><h2 class="title-lg">Official Routes. <span class="gradient-text">Clear Responsibility.</span></h2><p class="lede"><strong>Operator:</strong> Aryan (Renomerx)<br><strong>Business Location:</strong> Prayagraj, Uttar Pradesh 211002, India<br><strong>Support Email:</strong> <a href="mailto:mail@renomerx.is-a.dev">mail@renomerx.is-a.dev</a><br><strong>Privacy &amp; Grievances:</strong> <a href="mailto:mail@renomerx.is-a.dev">mail@renomerx.is-a.dev</a></p><p class="text-sm text-ink-500">Select the request type so it can be reviewed with the right context.</p><div class="mt-6">${h.contextualCommunityBanner({ eyebrow: 'Quick Support Bot', title: 'Try the official Telegram Helpdesk Bot', text: 'For quick app or install guidance, reach @OmiipulseBot on Telegram. Use email or this form for formal requests.', showHelpdesk: true })}</div><div class="grid-2 mt-8">${[['message','General & Support','Product, account and learning questions.'],['shield','Privacy & Deletion','Privacy rights and verified account deletion requests.'],['eye','Accessibility','Barriers, assistive technology feedback and format requests.'],['users','Business Enquiries','Partnership and institutional conversations.']].map(([i,t,d])=>h.featureCard(i,t,d)).join('')}</div></div><div class="form-card">${h.contactForm('contact-request','Send a Message')}</div></div></section>
       <section class="section soft-section"><div class="site-shell"><div class="section-head center"><span class="eyebrow">Safe Communication</span><h2 class="title-lg">Please do not send secrets.</h2></div><div class="grid-3">${[['lock','No Credentials','Never submit passwords, OTPs, UPI PINs or account recovery codes.'],['file','Use References','For transaction issues, provide an order or Cashfree reference.'],['clock','Keep Context','Include your Android OS version, device model, and concise details.']].map(([i,t,d])=>h.featureCard(i,t,d)).join('')}</div></div></section>`
+  },
+  {
+    slug: 'community', navKey: 'community',
+    ogImage: '/assets/images/og-community.png',
+    ogAlt: 'OmiiPulse Community Hub — Official Telegram Channel, WhatsApp Channel, and Helpdesk Bot.',
+    title: 'OmiiPulse Community — Official Telegram, WhatsApp & Helpdesk Bot',
+    description: 'Join the official OmiiPulse Telegram channel (@OmiiPulse) for release alerts and learner discussions, follow our WhatsApp Channel, or get help from @OmiipulseBot.',
+    keywords: 'OmiiPulse community, OmiiPulse Telegram channel, OmiiPulse WhatsApp channel, OmiiPulse Helpdesk Bot, NEET study community',
+    render: (h) => {
+      const shareUrl = 'https://omiipulse.netlify.app/community/';
+      const shareTitle = 'OmiiPulse Official Community & Support Hub';
+      const shareText = 'Join the official OmiiPulse Telegram channel, WhatsApp Channel, or Helpdesk Bot for verified NEET app updates.';
+      return `
+      ${h.pageHero('Official Community & Growth Network','One verified hub for updates, discussion, and help.','OmiiPulse communicates exclusively through three official channels—Telegram (primary), WhatsApp (broadcast), and our Telegram Helpdesk Bot—plus email support. No forced membership, no spam, no fake subscriber counts.')}
+      <section class="section" aria-labelledby="official-channels-heading">
+        <div class="site-shell">
+          <div class="section-head reveal">
+            <span class="eyebrow">Verified Destinations Only</span>
+            <h2 id="official-channels-heading" class="title-lg">Choose your preferred channel.</h2>
+            <p class="lede">We do not run unverified groups on Instagram, Facebook, or YouTube. Always confirm links start with one of the three official destinations below.</p>
+          </div>
+          ${h.communitySection()}
+        </div>
+      </section>
+      <section class="section soft-section" aria-labelledby="share-community-heading">
+        <div class="site-shell">
+          <div class="community-share-panel reveal">
+            <div>
+              <span class="eyebrow">Share Organically</span>
+              <h2 id="share-community-heading" class="title-md">Know a NEET aspirant who values clarity?</h2>
+              <p class="lede mt-3">Sharing is always optional. If OmiiPulse helps your preparation, share our official community hub or download page with classmates.</p>
+            </div>
+            <div class="community-share-actions">
+              <button type="button" class="btn btn-primary" data-share-native data-share-url="${shareUrl}" data-share-title="${shareTitle}" data-share-text="${shareText}">${h.icon('share')} Share Hub</button>
+              <button type="button" class="btn btn-secondary" data-copy-value="${shareUrl}" data-copy-status="#community-copy-status">${h.icon('copy')} Copy Link</button>
+              <a class="btn btn-secondary" href="https://t.me/share/url?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(shareText)}" target="_blank" rel="noopener noreferrer">${h.icon('telegram')} Share on Telegram</a>
+              <a class="btn btn-secondary" href="https://wa.me/?text=${encodeURIComponent(`${shareText} ${shareUrl}`)}" target="_blank" rel="noopener noreferrer">${h.icon('whatsapp')} Share on WhatsApp</a>
+              <span id="community-copy-status" class="text-xs text-brand-700 font-semibold" aria-live="polite"></span>
+              <span class="text-xs text-brand-700 font-semibold" data-share-feedback aria-live="polite"></span>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="section">
+        <div class="site-shell">
+          <div class="section-head center reveal">
+            <span class="eyebrow">Community Guidelines</span>
+            <h2 class="title-lg">Built on trust, not noise.</h2>
+          </div>
+          ${h.faqList([
+            { q: 'Is there a separate Telegram discussion group link?', a: 'No separate invitation URL is published. Our official Telegram announcement channel (t.me/OmiiPulse) has an associated discussion group accessible natively inside Telegram from the channel itself.' },
+            { q: 'Do I need to join Telegram or WhatsApp to download OmiiPulse?', a: 'No. Channel membership is completely optional. You can always download verified OmiiPulse APKs directly from /download/.' },
+            { q: 'When should I use the Helpdesk Bot vs email support?', a: 'Use @OmiipulseBot on Telegram for quick automated guidance on APK installation and common app questions. For payment references, privacy requests, account deletion, or formal grievances, email mail@renomerx.is-a.dev or use /support/.' },
+            { q: 'Does OmiiPulse have official Instagram, Facebook, or YouTube accounts?', a: 'No. Only our Telegram channel (t.me/OmiiPulse), WhatsApp Channel, and Telegram Helpdesk Bot (@OmiipulseBot) are configured as official social/community channels on this website.' },
+          ])}
+        </div>
+      </section>`;
+    }
   },
   {
     slug: 'faq', navKey: 'faq',

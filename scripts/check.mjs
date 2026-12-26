@@ -19,7 +19,7 @@ async function walk(dir) {
 }
 
 const files = await walk(publicDir);
-const htmlFiles = files.filter((file) => file.endsWith('.html'));
+const htmlFiles = files.filter((file) => file.endsWith('.html') && !/^google[a-f0-9]+\.html$/.test(path.basename(file)));
 const requiredRoutes = ['about','features','pricing','support','contact','faq','download','roadmap','privacy-policy','terms-and-conditions','refund-policy','cancellation-policy','data-deletion-policy','cookies-policy','disclaimer','security','accessibility'];
 
 for (const route of requiredRoutes) {

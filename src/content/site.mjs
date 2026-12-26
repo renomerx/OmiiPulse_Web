@@ -21,7 +21,7 @@ export const site = {
   udyam: '',
   effectiveDate: '25 July 2026',
   lastUpdated: '9 December 2026',
-  ogVersion: '2',
+  ogVersion: '3',
   description: 'A focused digital learning platform for NEET preparation with topic-wise practice, PYQs, progress analytics, gamified goals and cloud synchronization.',
   productStatus: 'Official Android App Distribution via Verified GitHub Releases',
   paymentsStatus: 'OmiiPulse Pro Annual is a fixed-term 365-day plan priced at ₹99 during early access. It does not auto-renew. Eligible payments are processed through Cashfree Payments.',

@@ -794,7 +794,7 @@ function renderDocument(page, body, releaseSnapshot) {
   const canonical = page.slug ? `${site.baseUrl}/${page.slug}/` : `${site.baseUrl}/`;
   const title = page.title;
   const description = page.description || site.description;
-  const ogImgPath = `${page.ogImage || '/assets/images/og-cover.png'}?v=${site.ogVersion}`;
+  const ogImgPath = `${page.ogImage || '/assets/images/og-cover.jpg'}?v=${site.ogVersion}`;
   const ogImgUrl = `${site.baseUrl}${ogImgPath}`;
   const ogImgAlt = page.ogAlt || 'OmiiPulse — Study with clarity. Progress with purpose. NEET preparation platform.';
   const release = releaseSnapshot?.primary || null;
@@ -827,7 +827,7 @@ function renderDocument(page, body, releaseSnapshot) {
   <meta property="og:url" content="${canonical}">
   <meta property="og:image" content="${ogImgUrl}">
   <meta property="og:image:secure_url" content="${ogImgUrl}">
-  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="${escapeHtml(ogImgAlt)}">

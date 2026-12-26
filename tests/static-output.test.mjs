@@ -56,7 +56,8 @@ describe('Generated Static Output, SEO, Metadata & Release Hygiene', () => {
 
     for (const relPath of withApp) {
       const html = await readFile(path.join(publicDir, relPath), 'utf8');
-      assert.match(html, /<meta property="og:image" content="https:\/\/omiipulse\.netlify\.app\/assets\/images\/og-[^"]+\.png\?v=\d+">/);
+      assert.match(html, /<meta property="og:image" content="https:\/\/omiipulse\.netlify\.app\/assets\/images\/og-[^"]+\.jpg\?v=\d+">/);
+      assert.match(html, /<meta property="og:image:type" content="image\/jpeg">/);
       assert.match(html, /<meta property="og:image:width" content="1200">/);
       assert.match(html, /<meta property="og:image:height" content="630">/);
       assert.match(html, /<meta property="og:image:alt" content="[^"]+">/);

@@ -51,7 +51,7 @@ describe('OmiiPulse Community & Growth Network Configuration & Output', () => {
     const html = await readFile(path.join(publicDir, 'community', 'index.html'), 'utf8');
     assert.match(html, /<meta name="robots" content="index, follow, max-image-preview:large">/);
     assert.match(html, /<link rel="canonical" href="https:\/\/omiipulse\.netlify\.app\/community\/">/);
-    assert.match(html, /og-community\.png\?v=\d+/);
+    assert.match(html, /og-community\.jpg\?v=\d+/);
     assert.ok(html.includes(TG_URL));
     assert.ok(html.includes(WA_URL));
     assert.ok(html.includes(BOT_URL));

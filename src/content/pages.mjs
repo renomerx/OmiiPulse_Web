@@ -70,7 +70,7 @@ export const pages = [
   {
     slug: '',
     navKey: 'home',
-    ogImage: '/assets/images/og-cover.png',
+    ogImage: '/assets/images/og-cover.jpg',
     ogAlt: 'OmiiPulse — Study with clarity. Progress with purpose. Official NEET preparation Android app.',
     title: 'OmiiPulse — NEET Preparation App | Official Android APK Download',
     description: 'OmiiPulse is a focused NEET preparation app for Android with topic-wise practice, previous-year NEET questions (PYQs), mock tests, mistake vault, and study analytics.',
@@ -228,7 +228,7 @@ export const pages = [
   },
   {
     slug: 'about', navKey: 'about',
-    ogImage: '/assets/images/og-cover.png',
+    ogImage: '/assets/images/og-cover.jpg',
     ogAlt: 'About OmiiPulse — A learner-first Indian EdTech platform for NEET preparation.',
     title: 'About OmiiPulse — A Learner-First Indian EdTech Platform',
     description: 'Learn why OmiiPulse is being built, the principles behind the product, and its mission to make focused NEET preparation clearer and more sustainable.',
@@ -242,7 +242,7 @@ export const pages = [
   },
   {
     slug: 'features', navKey: 'features',
-    ogImage: '/assets/images/og-features.png',
+    ogImage: '/assets/images/og-features.jpg',
     ogAlt: 'OmiiPulse Features — Topic-wise NEET practice, PYQs, Mistake Vault, and study analytics.',
     title: 'OmiiPulse Features — NEET Practice, PYQs, Mock Tests & Study Analytics',
     description: 'Explore OmiiPulse features: topic-wise NEET practice questions, previous-year NEET questions (PYQs), custom mock tests, mistake vault, analytics, goals, XP and cloud sync.',
@@ -264,7 +264,7 @@ export const pages = [
   },
   {
     slug: 'pricing', navKey: 'pricing',
-    ogImage: '/assets/images/og-pricing.png',
+    ogImage: '/assets/images/og-pricing.jpg',
     ogAlt: 'OmiiPulse Pricing — Free Tier and Pro Annual ₹99 for 365 days.',
     title: 'OmiiPulse Pricing — Free and Pro Annual ₹99',
     description: 'Compare OmiiPulse Free with OmiiPulse Pro Annual at ₹99 for 365 days during early access. Fixed-term access with manual renewal and Cashfree payment processing.',
@@ -279,7 +279,7 @@ export const pages = [
   },
   {
     slug: 'roadmap', navKey: 'roadmap',
-    ogImage: '/assets/images/og-cover.png',
+    ogImage: '/assets/images/og-cover.jpg',
     ogAlt: 'OmiiPulse Product Roadmap — Building NEET preparation tools in clear stages.',
     title: 'OmiiPulse Product Roadmap — Building in Clear Stages',
     description: 'See the directional OmiiPulse roadmap across product foundation, learning workflows, intelligent study tools, community and additional exam categories.',
@@ -292,7 +292,7 @@ export const pages = [
   },
   {
     slug: 'download', navKey: 'download',
-    ogImage: '/assets/images/og-download.png',
+    ogImage: '/assets/images/og-download.jpg',
     ogAlt: 'Download OmiiPulse Android APK — Official Release Center with SHA-256 verification.',
     title: 'Download OmiiPulse Android APK — Official Release Center',
     description: 'Download the official OmiiPulse Android APK directly from verified GitHub Releases. View Stable & Beta channels, SHA-256 checksums, release notes, and Android install steps.',
@@ -328,7 +328,7 @@ export const pages = [
   },
   {
     slug: 'support', navKey: 'support',
-    ogImage: '/assets/images/og-cover.png',
+    ogImage: '/assets/images/og-cover.jpg',
     ogAlt: 'OmiiPulse Support — APK installation, account, and Cashfree payment help.',
     title: 'OmiiPulse Support — APK Installation, Account & Payment Help',
     description: 'Get official help with OmiiPulse APK installation, accounts, learning features, and Cashfree payment references.',
@@ -340,7 +340,7 @@ export const pages = [
   },
   {
     slug: 'contact', navKey: 'contact',
-    ogImage: '/assets/images/og-cover.png',
+    ogImage: '/assets/images/og-cover.jpg',
     ogAlt: 'Contact OmiiPulse — Support, privacy, accessibility, and feedback.',
     title: 'Contact OmiiPulse — Support, Partnerships and Feedback',
     description: 'Contact OmiiPulse for support, privacy requests, accessibility feedback, partnerships and product questions through the official website.',
@@ -351,7 +351,7 @@ export const pages = [
   },
   {
     slug: 'community', navKey: 'community',
-    ogImage: '/assets/images/og-community.png',
+    ogImage: '/assets/images/og-community.jpg',
     ogAlt: 'OmiiPulse Community Hub — Official Telegram Channel, WhatsApp Channel, and Helpdesk Bot.',
     title: 'OmiiPulse Community — Official Telegram, WhatsApp & Helpdesk Bot',
     description: 'Join the official OmiiPulse Telegram channel (@OmiiPulse) for release alerts and learner discussions, follow our WhatsApp Channel, or get help from @OmiipulseBot.',
@@ -409,7 +409,7 @@ export const pages = [
   },
   {
     slug: 'faq', navKey: 'faq',
-    ogImage: '/assets/images/og-cover.png',
+    ogImage: '/assets/images/og-cover.jpg',
     ogAlt: 'OmiiPulse FAQ — Answers on APK downloads, NEET practice, pricing, and privacy.',
     title: 'OmiiPulse FAQ — Product, APK, Access, Privacy and Payments',
     description: 'Answers to common questions about OmiiPulse, official Android APK download & installation, Stable vs Beta channels, NEET practice, subscriptions, privacy and support.',
